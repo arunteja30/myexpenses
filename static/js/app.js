@@ -2506,6 +2506,8 @@ function buildFinancialContextPayload() {
     let weekendSpend = 0;
     let weekdaySpend = 0;
     const catTotals = {};
+    const catWantsTotals = {};
+    const merchantMap = {};
 
     (state.expenses || []).forEach(exp => {
         const d = new Date(exp.date);
@@ -2514,10 +2516,20 @@ function buildFinancialContextPayload() {
             monthlyExpenses += amt;
             catTotals[exp.category] = (catTotals[exp.category] || 0) + amt;
 
+            const rawLabel = (exp.description || exp.category || 'Expense').trim();
+            const key = rawLabel.toLowerCase();
+            if (!merchantMap[key]) {
+                merchantMap[key] = { name: rawLabel, category: exp.category, count: 0, total: 0, unwantedTotal: 0 };
+            }
+            merchantMap[key].count += 1;
+            merchantMap[key].total += amt;
+
             if (exp.category === 'Investments') {
                 monthlyInvestments += amt;
             } else if (exp.expense_type === 'unwanted') {
                 monthlyWants += amt;
+                catWantsTotals[exp.category] = (catWantsTotals[exp.category] || 0) + amt;
+                merchantMap[key].unwantedTotal += amt;
             } else {
                 monthlyNeeds += amt;
             }
@@ -2527,6 +2539,22 @@ function buildFinancialContextPayload() {
             else weekdaySpend += amt;
         }
     });
+
+    const topCategories = Object.entries(catTotals)
+        .filter(([cat]) => cat !== 'Investments')
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([category, total]) => ({ category, total, unwanted: catWantsTotals[category] || 0 }));
+
+    const topUnwantedCategories = Object.entries(catWantsTotals)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([category, total]) => ({ category, total }));
+
+    const topMerchants = Object.values(merchantMap)
+        .filter(m => m.category !== 'Investments')
+        .sort((a, b) => (b.unwantedTotal - a.unwantedTotal) || (b.total - a.total))
+        .slice(0, 5);
 
     const income = Number(state.profile.monthly_income) || 0;
     const savings = income - monthlyExpenses;
@@ -2548,6 +2576,9 @@ function buildFinancialContextPayload() {
         weekdaySpend,
         weekendPct: (weekendSpend + weekdaySpend) > 0 ? Math.round((weekendSpend / (weekendSpend + weekdaySpend)) * 100) : 0,
         catTotals,
+        topCategories,
+        topUnwantedCategories,
+        topMerchants,
         budgets: state.budgets || {},
         goal: state.goal || {},
         emergencyFund,
@@ -2633,10 +2664,12 @@ async function runAiSpendingAudit() {
 - Emergency Fund: ₹${ctx.emergencyFund}
 - Net Worth: Assets ₹${ctx.totalAssets}, Debts ₹${ctx.totalDebts} (Credit Card: ₹${ctx.creditCardDebt})
 - Category breakdown: ${JSON.stringify(ctx.catTotals)}
+- Top Avoidable (Unwanted) Categories: ${JSON.stringify(ctx.topUnwantedCategories || [])}
+- Top Frequent/High-Spend Items: ${JSON.stringify(ctx.topMerchants || [])}
 - Active Subscriptions: ₹${ctx.totalSubscriptions}/mo
 Provide:
 1. One concise executive verdict sentence (Health status).
-2. Exactly 3 actionable priority bullet points with specific rupee numbers to cut waste or invest. Keep tone encouraging, practical, and sharp.`;
+2. Specific "Where to Stop" items/categories with exact rupee numbers and "Where to Save" targets (3 priority bullets). Keep tone encouraging, practical, and sharp.`;
 
             const geminiResponse = await callGeminiAPI(systemPrompt, "Provide my comprehensive spending audit and optimization advice.");
             if (titleEl) {
@@ -2890,8 +2923,10 @@ async function submitAiQuery() {
 - Emergency Fund: ₹${ctx.emergencyFund}
 - Net Worth: Assets ₹${ctx.totalAssets}, Debts ₹${ctx.totalDebts} (Credit Card: ₹${ctx.creditCardDebt})
 - Category breakdown: ${JSON.stringify(ctx.catTotals)}
+- Top Avoidable (Unwanted) Categories: ${JSON.stringify(ctx.topUnwantedCategories || [])}
+- Top Frequent/High-Spend Items: ${JSON.stringify(ctx.topMerchants || [])}
 - Active Subscriptions: ₹${ctx.totalSubscriptions}/mo
-Answer the user's question directly, practically, and with exact numbers from their finances. Use bullet points and clear recommendations. Keep length under 180 words.`;
+Answer the user's question directly, practically, and with exact numbers from their finances. Clearly highlight where to stop spending and where to save when relevant. Use bullet points. Keep length under 180 words.`;
 
             const aiText = await callGeminiAPI(systemPrompt, query);
             aiResponseHtml = formatAiResponseHtml(aiText);
@@ -2983,32 +3018,54 @@ function generateLocalAiAnswer(query, ctx) {
         }
     }
 
-    // 2. How to save / cut expenses
-    if (q.includes("save") || q.includes("cut") || q.includes("reduce")) {
+    // 2. How to save / cut / stop expenses
+    if (q.includes("save") || q.includes("cut") || q.includes("reduce") || q.includes("stop") || q.includes("where") || q.includes("audit")) {
         const matches = query.match(/(\d+[\d,]*)/);
         const targetCut = matches ? parseFloat(matches[1].replace(/,/g, '')) : 5000;
 
-        let suggestions = [];
+        let stopPoints = [];
+        const topUnwanted = (ctx.topUnwantedCategories || [])[0];
+        if (topUnwanted) {
+            stopPoints.push(`<strong>Stop / Cap ${escapeHtml(topUnwanted.category)}:</strong> ₹${topUnwanted.total.toLocaleString('en-IN')} spent on avoidable wants here. Trimming 50% saves <strong>₹${Math.round(topUnwanted.total * 0.5).toLocaleString('en-IN')}/mo</strong>.`);
+        }
+
+        const repeatedMerchant = (ctx.topMerchants || []).find(m => m.unwantedTotal > 0 || m.count >= 2);
+        if (repeatedMerchant) {
+            stopPoints.push(`<strong>Cut Repeated Item (${escapeHtml(repeatedMerchant.name)}):</strong> ${repeatedMerchant.count}× logged totaling <strong>₹${repeatedMerchant.total.toLocaleString('en-IN')}</strong>. Skipping half frees ₹${Math.round(repeatedMerchant.total * 0.5).toLocaleString('en-IN')}.`);
+        }
+
         if (ctx.weekendPct >= 40) {
-            suggestions.push(`<strong>Trim Weekend Dining & Leisure:</strong> ${ctx.weekendPct}% of spending happens on Sat-Sun. Swapping 1 dining outing for home-cooked meals saves ~₹1,500/week.`);
+            stopPoints.push(`<strong>Weekend Leakage (${ctx.weekendPct}%):</strong> ₹${ctx.weekendSpend.toLocaleString('en-IN')} spent on Sat–Sun. Set a strict weekend cap.`);
         }
-        if (ctx.totalSubscriptions > 1000) {
-            suggestions.push(`<strong>Audit Recurring Subscriptions:</strong> You have ₹${ctx.totalSubscriptions.toLocaleString('en-IN')}/mo in fixed renewals. Pausing unused OTT/gym services frees ₹500–₹1,000 immediately.`);
+        if (ctx.totalSubscriptions > 500) {
+            stopPoints.push(`<strong>Pause Unused Subscriptions:</strong> ₹${ctx.totalSubscriptions.toLocaleString('en-IN')}/mo across ${ctx.subscriptionCount} recurring bills.`);
         }
-        if (ctx.monthlyWants > 2000) {
-            suggestions.push(`<strong>Enforce 48-Hr Cooling-Off Rule:</strong> Non-essential items total ₹${ctx.monthlyWants.toLocaleString('en-IN')} this month. Waiting 48 hours curbs 80% of impulse buying.`);
+        if (stopPoints.length === 0) {
+            const topCat = (ctx.topCategories || [])[0];
+            if (topCat) {
+                stopPoints.push(`<strong>Top Spend Area (${escapeHtml(topCat.category)}):</strong> Currently ₹${topCat.total.toLocaleString('en-IN')} this month. Look for 10–15% efficiency cuts here.`);
+            } else {
+                stopPoints.push(`<strong>Log More Transactions:</strong> Add a few expenses with descriptions so I can pinpoint exact items to stop.`);
+            }
         }
-        if (suggestions.length === 0) {
-            suggestions.push(`<strong>Set Daily Spend Velocity:</strong> Set a daily safe spending cap in Settings to keep daily discretionary outflow disciplined.`);
+
+        const baselineBurn = ctx.monthlyNeeds > 0 ? ctx.monthlyNeeds : (ctx.monthlyExpenses * 0.7) || (ctx.income * 0.5) || 20000;
+        const target6Mo = Math.round(baselineBurn * 6);
+        let saveTarget = `<strong>Emergency Runway Shield:</strong> Build toward ₹${target6Mo.toLocaleString('en-IN')} (6-month buffer; current: ₹${ctx.emergencyFund.toLocaleString('en-IN')}).`;
+        if (ctx.creditCardDebt > 0) {
+            saveTarget = `<strong>Zero Out Credit Card Debt First:</strong> Route saved ₹${targetCut.toLocaleString('en-IN')} to your ₹${ctx.creditCardDebt.toLocaleString('en-IN')} CC balance (saves ~40% APR).`;
+        } else if (ctx.emergencyFund >= target6Mo) {
+            saveTarget = `<strong>Index SIP / Gold Allocation:</strong> Your 6-month runway is funded! Redirect ₹${targetCut.toLocaleString('en-IN')}/mo into Index SIPs (12% p.a. ≈ ₹4.1L in 5 yrs for ₹5k/mo).`;
         }
 
         return `
-            <strong>Blueprint to Save ₹${targetCut.toLocaleString('en-IN')} This Month:</strong>
-            <ul class="mt-2 ps-3">
-                ${suggestions.map(s => `<li class="mb-2">${s}</li>`).join('')}
+            <div class="mb-2"><strong>🛑 Where to Stop / Cut:</strong></div>
+            <ul class="mt-1 mb-2 ps-3">
+                ${stopPoints.map(s => `<li class="mb-1">${s}</li>`).join('')}
             </ul>
-            <div class="text-success small fw-semibold">
-                <i class="bi bi-graph-up-arrow me-1"></i>Redirecting ₹${targetCut.toLocaleString('en-IN')} into an index SIP at 12% annual yield generates ~₹4.1 Lakhs in 5 years!
+            <div class="mb-1"><strong>💰 Where to Save:</strong></div>
+            <div class="small text-success fw-semibold">
+                <i class="bi bi-graph-up-arrow me-1"></i>${saveTarget}
             </div>
         `;
     }
@@ -3298,8 +3355,22 @@ function renderAiActionPlan(ctx) {
         });
     }
 
-    // Action 2: Weekend Spending or Discretionary Wants
-    if (ctx.weekendPct >= 40) {
+    // Action 2: Specific Where-to-Stop Category/Merchant or Weekend Spending
+    const topUnwantedCat = (ctx.topUnwantedCategories || [])[0];
+    const topRepeatedItem = (ctx.topMerchants || []).find(m => m.unwantedTotal > 0 || m.count >= 2);
+
+    if (topUnwantedCat) {
+        const cutAmt = Math.round(topUnwantedCat.total * 0.5);
+        const itemNote = topRepeatedItem ? ` (e.g. ${topRepeatedItem.count}× ${topRepeatedItem.name})` : '';
+        actions.push({
+            icon: 'bi-slash-circle-fill',
+            color: 'warning',
+            title: `Where to Stop: Cut ${topUnwantedCat.category} by ₹${cutAmt.toLocaleString('en-IN')}`,
+            desc: `You logged ₹${topUnwantedCat.total.toLocaleString('en-IN')} in avoidable ${topUnwantedCat.category} wants${itemNote}. Halving this immediately boosts monthly savings.`,
+            btnText: 'Review Expenses',
+            btnAction: "navigate('expenses')"
+        });
+    } else if (ctx.weekendPct >= 40) {
         const excessWeekend = Math.round(ctx.weekendSpend * 0.3);
         actions.push({
             icon: 'bi-calendar2-week-fill',
