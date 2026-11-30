@@ -470,6 +470,10 @@ function navigate(viewName, params = {}) {
     if (bottomNav) {
         bottomNav.classList.toggle('d-none', ['landing', 'auth'].includes(viewName));
     }
+    const appSidebar = document.getElementById('app-sidebar');
+    if (appSidebar) {
+        appSidebar.classList.toggle('d-none', ['landing', 'auth'].includes(viewName));
+    }
 
     if (viewName === 'auth') {
         switchAuthMode(params.mode || 'login');
@@ -1458,8 +1462,114 @@ function renderDashboard() {
     renderWishlist();
     renderRecentExpensesTable();
     calculateLatteFactor();
+    updateGreeting();
+    renderDashboardCharts(categoryMonthTotals);
     renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend);
     switchAdvisorTab(state.activeAdvisorTab || '503020');
+}
+
+let dashTrendChart = null;
+let dashCatChart = null;
+
+function updateGreeting() {
+    const el = document.getElementById('dash-greeting-title');
+    if (!el) return;
+    const hr = new Date().getHours();
+    if (hr < 12) el.textContent = 'Good Morning';
+    else if (hr < 17) el.textContent = 'Good Afternoon';
+    else el.textContent = 'Good Evening';
+}
+
+function searchFromTopBar(query) {
+    state.filter.search = (query || '').trim().toLowerCase();
+    const filterSearchEl = document.getElementById('filter-search');
+    if (filterSearchEl) filterSearchEl.value = query || '';
+    navigate('expenses');
+}
+
+function renderDashboardCharts(categoryMonthTotals) {
+    if (typeof Chart === 'undefined') return;
+
+    // 1. Spending Trend Line Chart
+    const trendCanvas = document.getElementById('dash-trend-canvas');
+    if (trendCanvas) {
+        if (dashTrendChart) dashTrendChart.destroy();
+        const targetYear = state.selectedYear !== undefined ? state.selectedYear : new Date().getFullYear();
+        const targetMonth = state.selectedMonth !== undefined ? state.selectedMonth : new Date().getMonth();
+        const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+        const dailyTotals = new Array(daysInMonth).fill(0);
+
+        (state.expenses || []).forEach(exp => {
+            const d = new Date(exp.date);
+            if (d.getFullYear() === targetYear && d.getMonth() === targetMonth) {
+                const dayIdx = d.getDate() - 1;
+                if (dayIdx >= 0 && dayIdx < daysInMonth) {
+                    dailyTotals[dayIdx] += Number(exp.amount) || 0;
+                }
+            }
+        });
+
+        const labels = dailyTotals.map((_, i) => `${i + 1}`);
+        dashTrendChart = new Chart(trendCanvas, {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Daily Spend (₹)',
+                    data: dailyTotals,
+                    borderColor: '#10b981',
+                    backgroundColor: 'rgba(16, 185, 129, 0.14)',
+                    fill: true,
+                    tension: 0.35,
+                    pointRadius: 2,
+                    borderWidth: 2
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { display: false } },
+                scales: {
+                    x: { grid: { display: false }, ticks: { maxTicksLimit: 6, font: { size: 10 } } },
+                    y: { beginAtZero: true, ticks: { maxTicksLimit: 4, font: { size: 10 } } }
+                }
+            }
+        });
+    }
+
+    // 2. Category Breakdown Doughnut Chart
+    const catCanvas = document.getElementById('dash-cat-canvas');
+    if (catCanvas) {
+        if (dashCatChart) dashCatChart.destroy();
+        const entries = Object.entries(categoryMonthTotals || {}).filter(([, v]) => v > 0);
+        const labels = entries.length > 0 ? entries.map(([k]) => k) : ['No Spend'];
+        const data = entries.length > 0 ? entries.map(([, v]) => v) : [1];
+        const palette = ['#10b981', '#3b82f6', '#f59e0b', '#8b5cf6', '#ef4444', '#14b8a6', '#ec4899'];
+        const colors = entries.length > 0 ? entries.map((_, i) => palette[i % palette.length]) : ['#e2e8f0'];
+
+        dashCatChart = new Chart(catCanvas, {
+            type: 'doughnut',
+            data: {
+                labels,
+                datasets: [{
+                    data,
+                    backgroundColor: colors,
+                    borderWidth: 0
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '68%',
+                plugins: {
+                    legend: {
+                        position: 'bottom',
+                        labels: { boxWidth: 10, padding: 8, font: { size: 10 } }
+                    }
+                }
+            }
+        });
+    }
 }
 
 // 50/30/20 Rule UI
