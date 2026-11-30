@@ -108,38 +108,33 @@ body {
     letter-spacing: -0.2px;
 }
 
-/* Bottom App Navigation Bar */
+/* Bottom App Navigation Bar (Floating Glassmorphic Pill Dock) */
 #bottom-nav {
     position: fixed;
-    bottom: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 100%;
-    max-width: 780px;
-    height: 68px;
-    background: rgba(255, 255, 255, 0.96);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
-    border-top: 1px solid rgba(0, 0, 0, 0.07);
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: calc(100% - 24px) !important;
+    max-width: 440px !important;
+    height: 64px;
+    background: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    border-radius: 26px;
     z-index: 1030;
     display: flex;
     align-items: center;
-    justify-content: space-around;
-    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px)) 8px;
-    box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.04);
+    justify-content: space-between;
+    gap: 4px;
+    padding: 6px 8px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12);
 }
 
 [data-bs-theme="dark"] #bottom-nav {
-    background: rgba(15, 23, 42, 0.96);
-    border-top: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-@media (max-width: 576px) {
-    #bottom-nav {
-        left: 0;
-        transform: none;
-        max-width: 100%;
-    }
+    background: rgba(19, 27, 38, 0.9);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
 }
 
 .bottom-nav-item {
@@ -153,15 +148,16 @@ body {
     font-size: 0.68rem;
     font-weight: 500;
     line-height: 1.1;
+    border-radius: 18px;
     transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
     flex: 1;
     min-width: 0;
-    height: 100%;
-    padding: 4px 2px;
+    height: 48px;
+    padding: 4px 4px;
 }
 
 .bottom-nav-item small {
-    font-size: 0.66rem;
+    font-size: 0.64rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -169,37 +165,44 @@ body {
 }
 
 .bottom-nav-item i {
-    font-size: 1.2rem;
+    font-size: 1.15rem;
     line-height: 1;
     margin-bottom: 0;
     transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .bottom-nav-item.active {
-    color: #4f46e5 !important;
+    background: rgba(16, 185, 129, 0.14);
+    color: #059669 !important;
     font-weight: 700;
 }
 
-.bottom-nav-item.active i {
-    transform: translateY(-2px) scale(1.12);
+[data-bs-theme="dark"] .bottom-nav-item.active {
+    background: rgba(16, 185, 129, 0.2);
+    color: #34d399 !important;
 }
 
-/* Center Elevated FAB (+ Add Button) */
+.bottom-nav-item.active i {
+    transform: scale(1.08);
+}
+
+/* Center Inline Squircle Action (+ Add Button) */
 .bottom-nav-fab {
     position: relative;
-    top: -12px;
-    width: 48px;
-    height: 48px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%);
+    top: 0;
+    width: 46px;
+    height: 46px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #059669 0%, #10b981 100%);
     color: #ffffff !important;
     display: flex;
     align-items: center;
     justify-content: center;
-    box-shadow: 0 6px 18px rgba(79, 70, 229, 0.45);
+    box-shadow: 0 4px 14px rgba(16, 185, 129, 0.4);
     transition: transform 0.2s ease, box-shadow 0.2s ease;
     text-decoration: none;
     flex-shrink: 0;
+    margin: 0 2px;
 }
 
 .bottom-nav-fab:active {
@@ -967,6 +970,22 @@ html {
     --bento-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
     --bento-shadow-hover: 0 12px 32px rgba(0, 0, 0, 0.4);
 }
+[data-bs-theme="dark"] .bg-light {
+    background-color: #1e293b !important;
+    color: #e2e8f0 !important;
+}
+[data-bs-theme="dark"] .bg-white {
+    background-color: var(--bento-bg) !important;
+    color: #e2e8f0 !important;
+}
+[data-bs-theme="dark"] .text-dark {
+    color: #f1f5f9 !important;
+}
+[data-bs-theme="dark"] .btn-light {
+    background-color: #1e293b !important;
+    border-color: #334155 !important;
+    color: #e2e8f0 !important;
+}
 
 body {
     font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
@@ -1196,12 +1215,19 @@ body {
     }
     .mobile-app-shell {
         max-width: 100% !important;
+        padding-bottom: 102px !important;
     }
-    #main-navbar, #bottom-nav {
+    #main-navbar {
         left: 0 !important;
         width: 100% !important;
         max-width: 100% !important;
         transform: none !important;
+    }
+    .bento-mobile-top-action {
+        order: 2;
+    }
+    .bento-mobile-bottom {
+        order: 3;
     }
 }
 
@@ -1350,17 +1376,23 @@ body {
     box-shadow: 0 2px 10px rgba(79, 70, 229, 0.35);
 }
 
+/* AI Studio Overflow Safety & Word Wrapping */
+#view-ai, .ai-studio-mode, .ai-telemetry-cockpit {
+    max-width: 100%;
+    overflow-x: hidden;
+}
+.ai-bubble-bot, .ai-bubble-user, #sim-result-box, #ai-diagnostic-card {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    max-width: 100%;
+}
+
 /* Telemetry Cockpit Card */
 .ai-telemetry-cockpit {
-    background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
-    border: 1px solid #e2e8f0;
-    border-radius: 22px;
-    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.04);
-}
-[data-bs-theme="dark"] .ai-telemetry-cockpit {
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-    border-color: #334155;
-    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+    background: var(--bento-bg);
+    border: 1px solid var(--bento-border);
+    border-radius: var(--bento-radius);
+    box-shadow: var(--bento-shadow);
 }
 
 /* SVG Radial Dial */

@@ -472,7 +472,7 @@
                         </div>
 
                         <!-- Bento Row 2: Charts (7 cols + 5 cols) -->
-                        <div class="bento-span-7">
+                        <div class="bento-span-7 bento-mobile-bottom">
                             <div class="bento-card h-100">
                                 <div class="bento-card-header">
                                     <div>
@@ -489,7 +489,7 @@
                             </div>
                         </div>
 
-                        <div class="bento-span-5">
+                        <div class="bento-span-5 bento-mobile-bottom">
                             <div class="bento-card h-100">
                                 <div class="bento-card-header">
                                     <div>
@@ -503,8 +503,8 @@
                             </div>
                         </div>
 
-                        <!-- Bento Row 3: Quick Actions (12 cols) & Recent Transactions -->
-                        <div class="bento-span-12">
+                        <!-- Bento Row 3: Quick Actions (12 cols) -->
+                        <div class="bento-span-12 bento-mobile-top-action">
                             <div class="bento-card">
                                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                                     <span class="bento-micro-label"><i class="bi bi-lightning-charge-fill text-warning me-1"></i>Quick Actions &amp; 1-Tap Log</span>
@@ -549,20 +549,6 @@
                                         onclick="quickAddExpense(50, 'Food', 'wanted', 'Chai & Snacks')">
                                         ☕ +₹50 Tea
                                     </button>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="bento-span-12">
-                            <div class="bento-card p-0">
-                                <div class="d-flex justify-content-between align-items-center py-3 px-3 px-md-4 border-bottom">
-                                    <h6 class="mb-0 fw-bold">Recent Transactions</h6>
-                                    <a href="#" onclick="navigate('expenses'); return false;" class="text-decoration-none small text-primary fw-semibold">
-                                        View all <i class="bi bi-arrow-right ms-1"></i>
-                                    </a>
-                                </div>
-                                <div id="dash-recent-list">
-                                    <div class="text-center text-muted py-4 small">No expenses logged yet. Tap "Add Expense" to get started!</div>
                                 </div>
                             </div>
                         </div>
@@ -1286,34 +1272,34 @@
             <!-- VIEW 7: DEDICATED AI FINANCIAL ADVISOR    -->
             <!-- ========================================== -->
             <section id="view-ai" class="app-view d-none">
-                <div class="p-2 p-sm-3">
+                <div class="p-2 p-sm-3 p-lg-4">
 
                     <!-- AI Studio Header Strip -->
                     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                        <div class="d-flex align-items-center gap-2">
+                        <div class="d-flex align-items-center gap-2 min-w-0">
                             <div class="ai-pulse-orb">
                                 <div class="ai-orb-core"></div>
                                 <div class="ai-orb-ring"></div>
                             </div>
-                            <div>
+                            <div class="min-w-0">
                                 <div class="d-flex align-items-center gap-2 flex-wrap">
-                                    <h5 class="fw-bold mb-0">Antigravity AI</h5>
+                                    <h5 class="fw-bold mb-0">AI Financial Advisor</h5>
                                     <span class="badge ai-engine-pill" id="ai-diag-engine-badge">
                                         <i class="bi bi-cpu-fill me-1"></i>Built-in AI
                                     </span>
                                 </div>
-                                <div class="ai-status-subtext">Autonomous Personal Wealth Intelligence</div>
+                                <div class="ai-status-subtext text-truncate">Personal Wealth Intelligence</div>
                             </div>
                         </div>
 
                         <!-- Mode Switcher Capsule -->
                         <div class="d-flex align-items-center gap-2 w-100 w-sm-auto justify-content-between justify-content-sm-end">
-                            <div class="ai-mode-capsule d-flex p-1 rounded-pill flex-grow-1 flex-sm-grow-0">
-                                <button type="button" class="btn ai-mode-btn active rounded-pill py-1 px-3 fw-semibold flex-fill" id="ai-mode-btn-radar" onclick="switchAiStudioMode('radar')">
-                                    <i class="bi bi-speedometer2 me-1"></i>Telemetry Radar
+                            <div class="ai-mode-capsule d-flex p-1 rounded-pill flex-grow-1 flex-sm-grow-0 min-w-0">
+                                <button type="button" class="btn ai-mode-btn active rounded-pill py-1 px-2 px-sm-3 fw-semibold flex-fill text-nowrap" id="ai-mode-btn-radar" onclick="switchAiStudioMode('radar')">
+                                    <i class="bi bi-speedometer2 me-1"></i><span class="d-none d-sm-inline">Telemetry </span>Radar
                                 </button>
-                                <button type="button" class="btn ai-mode-btn rounded-pill py-1 px-3 fw-semibold flex-fill" id="ai-mode-btn-copilot" onclick="switchAiStudioMode('copilot')">
-                                    <i class="bi bi-chat-quote-fill me-1"></i>Copilot Chat
+                                <button type="button" class="btn ai-mode-btn rounded-pill py-1 px-2 px-sm-3 fw-semibold flex-fill text-nowrap" id="ai-mode-btn-copilot" onclick="switchAiStudioMode('copilot')">
+                                    <i class="bi bi-chat-quote-fill me-1"></i>Copilot<span class="d-none d-sm-inline"> Chat</span>
                                 </button>
                             </div>
                             <button class="btn btn-outline-secondary btn-sm rounded-circle py-1 px-2 flex-shrink-0" onclick="navigate('settings'); switchSettingsTab('ai'); return false;" title="AI Settings">
@@ -1323,222 +1309,233 @@
                     </div>
 
                     <!-- ======================================== -->
-                    <!-- MODE 1: TELEMETRY RADAR (Visual Cockpit) -->
+                    <!-- MODE 1: TELEMETRY RADAR (Bento Cockpit)  -->
                     <!-- ======================================== -->
                     <div id="ai-studio-mode-radar" class="ai-studio-mode">
+                        <div class="bento-grid mb-3">
 
-                        <!-- Telemetry Cockpit Hero -->
-                        <div class="ai-telemetry-cockpit p-3 p-md-4 mb-3">
-                            <div class="row align-items-center g-3">
-                                <!-- Circular Radial Dial -->
-                                <div class="col-12 col-md-5 d-flex align-items-center justify-content-center justify-content-md-start gap-3">
-                                    <div class="position-relative d-inline-flex align-items-center justify-content-center" style="width: 110px; height: 110px;">
-                                        <svg class="ai-dial-svg" width="110" height="110" viewBox="0 0 100 100">
-                                            <circle class="ai-dial-bg" cx="50" cy="50" r="45"></circle>
-                                            <circle class="ai-dial-progress" id="ai-radial-circle" cx="50" cy="50" r="45"></circle>
-                                        </svg>
-                                        <div class="position-absolute text-center">
-                                            <div class="fw-bold fs-4 mb-0" id="ai-hero-score">--</div>
-                                            <div class="text-muted" style="font-size: 0.65rem;">/ 100</div>
+                            <!-- Telemetry Cockpit Hero (12 cols) -->
+                            <div class="bento-span-12">
+                                <div class="ai-telemetry-cockpit p-3 p-md-4">
+                                    <div class="row align-items-center g-3">
+                                        <!-- Circular Radial Dial -->
+                                        <div class="col-12 col-md-5 d-flex align-items-center justify-content-center justify-content-md-start gap-3">
+                                            <div class="position-relative d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width: 104px; height: 104px;">
+                                                <svg class="ai-dial-svg" width="104" height="104" viewBox="0 0 100 100">
+                                                    <circle class="ai-dial-bg" cx="50" cy="50" r="45"></circle>
+                                                    <circle class="ai-dial-progress" id="ai-radial-circle" cx="50" cy="50" r="45"></circle>
+                                                </svg>
+                                                <div class="position-absolute text-center">
+                                                    <div class="fw-bold fs-4 mb-0" id="ai-hero-score">--</div>
+                                                    <div class="text-muted" style="font-size: 0.65rem;">/ 100</div>
+                                                </div>
+                                            </div>
+                                            <div class="min-w-0">
+                                                <span class="badge bg-success mb-1" id="ai-hero-grade">Fortress</span>
+                                                <h6 class="fw-bold mb-0">Financial Health</h6>
+                                                <div class="text-muted small" style="font-size: 0.74rem;">Composite score</div>
+                                                <button class="btn btn-primary btn-sm rounded-pill mt-2 py-1 px-3 fw-semibold shadow-xs text-nowrap" onclick="runAiSpendingAudit()" id="btn-run-ai-audit">
+                                                    <i class="bi bi-magic me-1"></i>Scan &amp; Audit
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <!-- 4 Component Telemetry Mini-Bars -->
+                                        <div class="col-12 col-md-7">
+                                            <div class="row g-2">
+                                                <div class="col-6">
+                                                    <div class="p-2 border rounded-3 bg-body-tertiary min-w-0">
+                                                        <div class="d-flex justify-content-between gap-1 text-muted" style="font-size: 0.68rem;">
+                                                            <span class="text-truncate">Savings</span>
+                                                            <span class="flex-shrink-0" id="ai-radar-score-savings">--/30</span>
+                                                        </div>
+                                                        <div class="progress mt-1" style="height: 5px;">
+                                                            <div class="progress-bar bg-success" id="ai-bar-savings" style="width: 0%;"></div>
+                                                        </div>
+                                                        <div class="small fw-semibold mt-1 text-truncate" id="ai-hero-savings-rate">0.0%</div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="p-2 border rounded-3 bg-body-tertiary min-w-0">
+                                                        <div class="d-flex justify-content-between gap-1 text-muted" style="font-size: 0.68rem;">
+                                                            <span class="text-truncate">Budget</span>
+                                                            <span class="flex-shrink-0" id="ai-radar-score-budget">--/25</span>
+                                                        </div>
+                                                        <div class="progress mt-1" style="height: 5px;">
+                                                            <div class="progress-bar bg-primary" id="ai-bar-budget" style="width: 0%;"></div>
+                                                        </div>
+                                                        <div class="small fw-semibold mt-1 text-truncate" id="ai-radar-budget-text">Controlled</div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="p-2 border rounded-3 bg-body-tertiary min-w-0">
+                                                        <div class="d-flex justify-content-between gap-1 text-muted" style="font-size: 0.68rem;">
+                                                            <span class="text-truncate">Runway</span>
+                                                            <span class="flex-shrink-0" id="ai-radar-score-runway">--/25</span>
+                                                        </div>
+                                                        <div class="progress mt-1" style="height: 5px;">
+                                                            <div class="progress-bar bg-info" id="ai-bar-runway" style="width: 0%;"></div>
+                                                        </div>
+                                                        <div class="small fw-semibold mt-1 text-truncate" id="ai-hero-runway">0.0 Mo</div>
+                                                    </div>
+                                                </div>
+                                                <div class="col-6">
+                                                    <div class="p-2 border rounded-3 bg-body-tertiary min-w-0">
+                                                        <div class="d-flex justify-content-between gap-1 text-muted" style="font-size: 0.68rem;">
+                                                            <span class="text-truncate">Weekend</span>
+                                                            <span class="flex-shrink-0" id="ai-radar-score-weekend">--/20</span>
+                                                        </div>
+                                                        <div class="progress mt-1" style="height: 5px;">
+                                                            <div class="progress-bar bg-warning" id="ai-bar-weekend" style="width: 0%;"></div>
+                                                        </div>
+                                                        <div class="small fw-semibold mt-1 text-truncate" id="ai-hero-weekend-pct">0%</div>
+                                                    </div>
+                                                </div>
+                                            </div>
                                         </div>
                                     </div>
-                                    <div>
-                                        <span class="badge bg-success mb-1" id="ai-hero-grade">Fortress</span>
-                                        <h6 class="fw-bold mb-0">Financial Health</h6>
-                                        <div class="text-muted small" style="font-size: 0.75rem;">Multi-factor composite score</div>
-                                        <button class="btn btn-primary btn-sm rounded-pill mt-2 py-1 px-3 fw-semibold shadow-xs" onclick="runAiSpendingAudit()" id="btn-run-ai-audit">
-                                            <i class="bi bi-magic me-1"></i>Scan &amp; Audit
+                                </div>
+                            </div>
+
+                            <!-- Left Bento Column (5 cols): Executive Verdict + 50/30/20 Spectrum -->
+                            <div class="bento-span-5 d-flex flex-column gap-3">
+                                <div id="ai-diagnostic-card" class="bento-card border-start border-4 border-primary">
+                                    <div class="d-flex align-items-start gap-3">
+                                        <div class="rounded-circle bg-primary bg-opacity-10 text-primary p-2 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 40px; height: 40px;">
+                                            <i class="bi bi-stars fs-5"></i>
+                                        </div>
+                                        <div class="flex-grow-1 min-w-0">
+                                            <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-1">
+                                                <strong class="small" id="ai-diag-title">Ready for Financial Health Audit</strong>
+                                                <span class="badge bg-body-tertiary text-primary border small" id="ai-diag-timestamp">Live Telemetry</span>
+                                            </div>
+                                            <div class="small text-muted" id="ai-diag-summary" style="font-size: 0.82rem; line-height: 1.5;">
+                                                Tap "Scan &amp; Audit" to analyze your real cashflow and savings runway.
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div class="bento-card flex-grow-1">
+                                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                        <div>
+                                            <h6 class="fw-bold mb-0 small"><i class="bi bi-pie-chart text-primary me-2"></i>50/30/20 Distribution</h6>
+                                            <div class="text-muted" style="font-size: 0.7rem;">Needs (≤50%) • Wants (≤30%) • Savings (≥20%)</div>
+                                        </div>
+                                        <button class="btn btn-sm btn-link text-primary p-0 text-decoration-none text-nowrap" onclick="openAiPageWithQuestion('Analyze my 50/30/20 budget breakdown and recommend adjustments.'); return false;" style="font-size: 0.74rem;">
+                                            Ask Copilot <i class="bi bi-arrow-right"></i>
                                         </button>
                                     </div>
+                                    <div class="ai-spectrum-track mb-2">
+                                        <div class="ai-spectrum-needs" id="ai-spectrum-bar-needs" style="width: 50%;" title="Needs"></div>
+                                        <div class="ai-spectrum-wants" id="ai-spectrum-bar-wants" style="width: 30%;" title="Wants"></div>
+                                        <div class="ai-spectrum-savings" id="ai-spectrum-bar-savings" style="width: 20%;" title="Savings"></div>
+                                    </div>
+                                    <div class="d-flex justify-content-between flex-wrap gap-2 small text-muted mt-auto" style="font-size: 0.72rem;">
+                                        <span><span class="d-inline-block rounded-circle bg-success me-1" style="width: 8px; height: 8px;"></span>Needs: <strong id="ai-spec-needs-val">--%</strong></span>
+                                        <span><span class="d-inline-block rounded-circle bg-warning me-1" style="width: 8px; height: 8px;"></span>Wants: <strong id="ai-spec-wants-val">--%</strong></span>
+                                        <span><span class="d-inline-block rounded-circle bg-primary me-1" style="width: 8px; height: 8px;"></span>Savings: <strong id="ai-spec-savings-val">--%</strong></span>
+                                    </div>
                                 </div>
+                            </div>
 
-                                <!-- 4 Component Telemetry Mini-Bars -->
-                                <div class="col-12 col-md-7">
-                                    <div class="row g-2">
-                                        <div class="col-6">
-                                            <div class="p-2 border rounded-3 bg-body-tertiary">
-                                                <div class="d-flex justify-content-between text-muted" style="font-size: 0.7rem;">
-                                                    <span>Savings Velocity</span>
-                                                    <span id="ai-radar-score-savings">--/30</span>
-                                                </div>
-                                                <div class="progress mt-1" style="height: 5px;">
-                                                    <div class="progress-bar bg-success" id="ai-bar-savings" style="width: 0%;"></div>
-                                                </div>
-                                                <div class="small fw-semibold mt-1" id="ai-hero-savings-rate">0.0%</div>
+                            <!-- Right Bento Column (7 cols): Instant Purchase Feasibility Simulator -->
+                            <div class="bento-span-7">
+                                <div class="bento-card h-100">
+                                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                        <div class="min-w-0">
+                                            <h6 class="fw-bold mb-0 small"><i class="bi bi-calculator text-primary me-2"></i>Purchase Feasibility Simulator</h6>
+                                            <div class="text-muted text-truncate" style="font-size: 0.72rem;">Slide an amount or type an item to test cashflow impact.</div>
+                                        </div>
+                                        <span class="badge bg-body-tertiary text-body border small flex-shrink-0" id="sim-live-badge">🟢 Real-Time</span>
+                                    </div>
+
+                                    <!-- Controls -->
+                                    <div class="row g-2 align-items-center mb-3">
+                                        <div class="col-12 col-sm-5">
+                                            <input type="text" class="form-control form-control-sm" id="sim-item-name" placeholder="Item (e.g. Smart Watch)" oninput="handleSimLiveChange()">
+                                        </div>
+                                        <div class="col-6 col-sm-4">
+                                            <div class="input-group input-group-sm">
+                                                <span class="input-group-text">₹</span>
+                                                <input type="number" step="500" class="form-control" id="sim-item-price" value="5000" placeholder="5000" oninput="handleSimPriceInput()">
                                             </div>
                                         </div>
-                                        <div class="col-6">
-                                            <div class="p-2 border rounded-3 bg-body-tertiary">
-                                                <div class="d-flex justify-content-between text-muted" style="font-size: 0.7rem;">
-                                                    <span>Budget Discipline</span>
-                                                    <span id="ai-radar-score-budget">--/25</span>
-                                                </div>
-                                                <div class="progress mt-1" style="height: 5px;">
-                                                    <div class="progress-bar bg-primary" id="ai-bar-budget" style="width: 0%;"></div>
-                                                </div>
-                                                <div class="small fw-semibold mt-1" id="ai-radar-budget-text">Controlled</div>
-                                            </div>
-                                        </div>
-                                        <div class="col-6">
-                                            <div class="p-2 border rounded-3 bg-body-tertiary">
-                                                <div class="d-flex justify-content-between text-muted" style="font-size: 0.7rem;">
-                                                    <span>Runway Buffer</span>
-                                                    <span id="ai-radar-score-runway">--/25</span>
-                                                </div>
-                                                <div class="progress mt-1" style="height: 5px;">
-                                                    <div class="progress-bar bg-info" id="ai-bar-runway" style="width: 0%;"></div>
-                                                </div>
-                                                <div class="small fw-semibold mt-1" id="ai-hero-runway">0.0 Mo</div>
-                                            </div>
-                                        </div>
-                                        <div class="col-6">
-                                            <div class="p-2 border rounded-3 bg-body-tertiary">
-                                                <div class="d-flex justify-content-between text-muted" style="font-size: 0.7rem;">
-                                                    <span>Weekend Outflow</span>
-                                                    <span id="ai-radar-score-weekend">--/20</span>
-                                                </div>
-                                                <div class="progress mt-1" style="height: 5px;">
-                                                    <div class="progress-bar bg-warning" id="ai-bar-weekend" style="width: 0%;"></div>
-                                                </div>
-                                                <div class="small fw-semibold mt-1" id="ai-hero-weekend-pct">0%</div>
-                                            </div>
+                                        <div class="col-6 col-sm-3">
+                                            <select class="form-select form-select-sm" id="sim-item-type" onchange="handleSimLiveChange()">
+                                                <option value="unwanted">Want</option>
+                                                <option value="needed">Need</option>
+                                            </select>
                                         </div>
                                     </div>
-                                </div>
-                            </div>
-                        </div>
 
-                        <!-- Executive Health Verdict Card -->
-                        <div id="ai-diagnostic-card" class="p-3 rounded-4 mb-3 border bg-white shadow-xs border-start border-4 border-primary">
-                            <div class="d-flex align-items-start gap-3">
-                                <div class="rounded-circle bg-primary bg-opacity-10 text-primary p-2 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 42px; height: 42px;">
-                                    <i class="bi bi-stars fs-5"></i>
-                                </div>
-                                <div class="flex-grow-1 min-w-0">
-                                    <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-1">
-                                        <strong class="small text-dark" id="ai-diag-title">Ready for Financial Health Audit</strong>
-                                        <span class="badge bg-light text-primary border small" id="ai-diag-timestamp">Live Telemetry</span>
+                                    <!-- Quick Amount Chips & Slider -->
+                                    <div class="mb-3">
+                                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+                                            <small class="text-muted" style="font-size: 0.72rem;">Preset:</small>
+                                            <div class="d-flex gap-1 flex-wrap">
+                                                <button class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="setSimPrice(1000)">₹1k</button>
+                                                <button class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="setSimPrice(5000)">₹5k</button>
+                                                <button class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="setSimPrice(15000)">₹15k</button>
+                                                <button class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="setSimPrice(30000)">₹30k</button>
+                                            </div>
+                                        </div>
+                                        <input type="range" class="form-range ai-slider-range w-100" id="sim-price-range" min="500" max="50000" step="500" value="5000" oninput="handleSimRangeChange(this.value)">
                                     </div>
-                                    <div class="small text-muted" id="ai-diag-summary" style="font-size: 0.84rem; line-height: 1.55;">
-                                        Tap "Scan &amp; Audit" to execute multi-vector pattern matching across your real cashflow and savings runway.
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
 
-                        <!-- 50/30/20 Cashflow Spectrum Track -->
-                        <div class="card border-0 shadow-sm rounded-4 mb-3 p-3">
-                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                                <div>
-                                    <h6 class="fw-bold mb-0 small"><i class="bi bi-pie-chart text-primary me-2"></i>50/30/20 Cashflow Distribution</h6>
-                                    <div class="text-muted" style="font-size: 0.72rem;">Live split: Needs (≤50%) • Wants (≤30%) • Savings (≥20%)</div>
-                                </div>
-                                <button class="btn btn-sm btn-link text-primary p-0 text-decoration-none" onclick="openAiPageWithQuestion('Analyze my 50/30/20 budget breakdown and recommend adjustments.'); return false;" style="font-size: 0.75rem;">
-                                    Ask Copilot <i class="bi bi-arrow-right"></i>
-                                </button>
-                            </div>
-                            <div class="ai-spectrum-track mb-2">
-                                <div class="ai-spectrum-needs" id="ai-spectrum-bar-needs" style="width: 50%;" title="Needs"></div>
-                                <div class="ai-spectrum-wants" id="ai-spectrum-bar-wants" style="width: 30%;" title="Wants"></div>
-                                <div class="ai-spectrum-savings" id="ai-spectrum-bar-savings" style="width: 20%;" title="Savings"></div>
-                            </div>
-                            <div class="d-flex justify-content-between small text-muted" style="font-size: 0.72rem;">
-                                <span><span class="d-inline-block rounded-circle bg-success me-1" style="width: 8px; height: 8px;"></span>Needs: <strong id="ai-spec-needs-val">--%</strong></span>
-                                <span><span class="d-inline-block rounded-circle bg-warning me-1" style="width: 8px; height: 8px;"></span>Wants: <strong id="ai-spec-wants-val">--%</strong></span>
-                                <span><span class="d-inline-block rounded-circle bg-primary me-1" style="width: 8px; height: 8px;"></span>Savings: <strong id="ai-spec-savings-val">--%</strong></span>
-                            </div>
-                        </div>
-
-                        <!-- Interactive "Can I Afford This?" Real-Time Simulator -->
-                        <div class="card border-0 shadow-sm rounded-4 mb-3 p-3">
-                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                                <div>
-                                    <h6 class="fw-bold mb-0 small"><i class="bi bi-calculator text-primary me-2"></i>Instant Purchase Feasibility Simulator</h6>
-                                    <div class="text-muted" style="font-size: 0.72rem;">Slide an amount or type an item to test cashflow impact in real time.</div>
-                                </div>
-                                <span class="badge bg-light text-dark border small" id="sim-live-badge">🟢 Real-Time</span>
-                            </div>
-
-                            <!-- Controls -->
-                            <div class="row g-2 align-items-center mb-3">
-                                <div class="col-12 col-md-5">
-                                    <input type="text" class="form-control form-control-sm" id="sim-item-name" placeholder="Item name (e.g. Smart Watch)" oninput="handleSimLiveChange()">
-                                </div>
-                                <div class="col-7 col-md-4">
-                                    <div class="input-group input-group-sm">
-                                        <span class="input-group-text">₹</span>
-                                        <input type="number" step="500" class="form-control" id="sim-item-price" value="5000" placeholder="5000" oninput="handleSimPriceInput()">
+                                    <!-- Live Simulation Result Display Box -->
+                                    <div id="sim-result-box" class="p-3 rounded-3 border bg-body-tertiary mt-auto">
+                                        <!-- Populated dynamically -->
                                     </div>
                                 </div>
-                                <div class="col-5 col-md-3">
-                                    <select class="form-select form-select-sm" id="sim-item-type" onchange="handleSimLiveChange()">
-                                        <option value="unwanted">Want (Discretionary)</option>
-                                        <option value="needed">Need (Essential)</option>
-                                    </select>
-                                </div>
                             </div>
 
-                            <!-- Quick Amount Chips & Slider -->
-                            <div class="mb-3">
-                                <div class="d-flex justify-content-between align-items-center mb-1">
-                                    <small class="text-muted" style="font-size: 0.72rem;">Preset Amounts:</small>
-                                    <div class="d-flex gap-1 flex-wrap">
-                                        <button class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="setSimPrice(1000)">₹1k</button>
-                                        <button class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="setSimPrice(5000)">₹5k</button>
-                                        <button class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="setSimPrice(15000)">₹15k</button>
-                                        <button class="btn btn-outline-secondary btn-sm py-0 px-2" style="font-size: 0.7rem;" onclick="setSimPrice(30000)">₹30k</button>
+                            <!-- 4 Core Financial Diagnosis Cards -->
+                            <div class="bento-span-12">
+                                <div id="ai-insights-container" class="row g-2"></div>
+                            </div>
+
+                            <!-- 3 Immediate Wealth-Building Moves -->
+                            <div class="bento-span-12">
+                                <div class="bento-card p-0">
+                                    <div class="py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
+                                        <h6 class="mb-0 fw-bold small text-primary"><i class="bi bi-lightning-charge-fill me-1"></i>3 Immediate Wealth-Building Moves</h6>
+                                        <span class="badge bg-primary-subtle text-primary small" style="font-size: 0.68rem;">Action Plan</span>
+                                    </div>
+                                    <div class="p-3" id="ai-action-plan-container">
+                                        <!-- Populated dynamically -->
                                     </div>
                                 </div>
-                                <input type="range" class="form-range ai-slider-range w-100" id="sim-price-range" min="500" max="50000" step="500" value="5000" oninput="handleSimRangeChange(this.value)">
                             </div>
 
-                            <!-- Live Simulation Result Display Box -->
-                            <div id="sim-result-box" class="p-3 rounded-3 border bg-light">
-                                <!-- Populated dynamically -->
-                            </div>
                         </div>
-
-                        <!-- 4 Core Financial Diagnosis Cards -->
-                        <div id="ai-insights-container" class="row g-2 mb-3"></div>
-
-                        <!-- 3 Immediate Wealth-Building Moves -->
-                        <div class="card border-0 shadow-sm rounded-4 mb-3">
-                            <div class="card-header bg-transparent py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
-                                <h6 class="mb-0 fw-bold small text-primary"><i class="bi bi-lightning-charge-fill me-1"></i>3 Immediate Wealth-Building Moves</h6>
-                                <span class="badge bg-primary-subtle text-primary small" style="font-size: 0.68rem;">Action Plan</span>
-                            </div>
-                            <div class="card-body p-3" id="ai-action-plan-container">
-                                <!-- Populated dynamically -->
-                            </div>
-                        </div>
-
                     </div>
 
                     <!-- ======================================== -->
                     <!-- MODE 2: COPILOT CHAT (Conversational Feed)-->
                     <!-- ======================================== -->
                     <div id="ai-studio-mode-copilot" class="ai-studio-mode d-none">
-                        <div class="card border-0 shadow-sm rounded-4 mb-3">
-                            <div class="card-header bg-transparent py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
-                                <div class="d-flex align-items-center gap-2">
-                                    <span class="status-indicator-dot bg-success"></span>
-                                    <span class="fw-bold small">Advisor Chat</span>
-                                    <span class="badge bg-light text-muted border small" style="font-size: 0.65rem;">Context: Active Balance Sheet</span>
+                        <div class="bento-card p-0 mb-3">
+                            <div class="py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
+                                <div class="d-flex align-items-center gap-2 min-w-0">
+                                    <span class="status-indicator-dot bg-success flex-shrink-0"></span>
+                                    <span class="fw-bold small text-truncate">Advisor Chat</span>
+                                    <span class="badge bg-body-tertiary text-muted border small d-none d-sm-inline" style="font-size: 0.65rem;">Active Balance Sheet</span>
                                 </div>
-                                <button class="btn btn-sm btn-link text-muted p-0 text-decoration-none" onclick="clearAiChat()" title="Reset chat history">
+                                <button class="btn btn-sm btn-link text-muted p-0 text-decoration-none flex-shrink-0" onclick="clearAiChat()" title="Reset chat history">
                                     <i class="bi bi-arrow-counterclockwise me-1"></i>Clear
                                 </button>
                             </div>
-                            <div class="card-body p-3">
+                            <div class="p-3">
                                 <!-- Chat Feed Thread -->
-                                <div id="ai-chat-thread" class="ai-chat-thread mb-3 p-2 rounded-3 bg-light">
+                                <div id="ai-chat-thread" class="ai-chat-thread mb-3 p-2 rounded-3 bg-body-tertiary">
                                     <div class="ai-msg ai-msg-bot d-flex gap-2 mb-3">
                                         <div class="cat-avatar cat-avatar-custom flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.95rem;">
                                             🤖
                                         </div>
                                         <div class="ai-bubble-bot p-3 rounded-3 shadow-xs small" style="max-width: 85%;">
-                                            <div class="fw-bold text-primary mb-1">Antigravity Financial Advisor</div>
-                                            <div>Hello! I am your Antigravity Copilot. I have analyzed your transactions, budgets, and savings goals. Ask me anything or tap one of the suggested prompts below!</div>
+                                            <div class="fw-bold text-primary mb-1">AI Financial Advisor</div>
+                                            <div>Hello! I am your AI Financial Copilot. I have analyzed your transactions, budgets, and savings goals. Ask me anything or tap one of the suggested prompts below!</div>
                                         </div>
                                     </div>
                                 </div>
@@ -1546,30 +1543,30 @@
                                 <!-- Floating Prompt Suggestion Horizon -->
                                 <div class="mb-3">
                                     <small class="text-muted d-block mb-1" style="font-size: 0.72rem;">Quick Prompts:</small>
-                                    <div class="d-flex flex-wrap gap-1">
-                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill" style="font-size: 0.72rem;"
+                                    <div class="chips-scroll-container d-flex flex-nowrap gap-1 pb-1">
+                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap" style="font-size: 0.72rem;"
                                             onclick="askAiQuestion('How can I cut my expenses and save ₹5,000 this month?')">
-                                            💡 How to save ₹5k this month?
+                                            💡 Save ₹5k this month?
                                         </button>
-                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill" style="font-size: 0.72rem;"
+                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap" style="font-size: 0.72rem;"
                                             onclick="askAiQuestion('Analyze my discretionary and weekend spending leaks.')">
-                                            ⚠️ Weekend leakage analysis
+                                            ⚠️ Weekend leaks
                                         </button>
-                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill" style="font-size: 0.72rem;"
+                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap" style="font-size: 0.72rem;"
                                             onclick="askAiQuestion('Should I prioritize paying Credit Card bill or investing in Gold/SIP?')">
-                                            🪙 Gold vs Credit Card payoff?
+                                            🪙 Gold vs CC payoff?
                                         </button>
-                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill" style="font-size: 0.72rem;"
+                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap" style="font-size: 0.72rem;"
                                             onclick="askAiQuestion('How many months of liquid emergency runway do I currently have?')">
-                                            🛡️ Emergency Runway Check
+                                            🛡️ Runway check
                                         </button>
                                     </div>
                                 </div>
 
                                 <!-- Chat Input Dock -->
                                 <div class="ai-chat-dock d-flex align-items-center gap-2">
-                                    <i class="bi bi-stars text-primary fs-5"></i>
-                                    <input type="text" class="form-control border-0 p-0 shadow-none" id="ai-query-input"
+                                    <i class="bi bi-stars text-primary fs-5 flex-shrink-0"></i>
+                                    <input type="text" class="form-control border-0 p-0 shadow-none min-w-0 flex-grow-1" id="ai-query-input"
                                         placeholder="Ask about spending, debts, investments..."
                                         onkeydown="if(event.key === 'Enter') submitAiQuery()">
                                     <button class="btn btn-primary rounded-circle p-2 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 38px; height: 38px;" type="button" onclick="submitAiQuery()" id="btn-ai-submit">

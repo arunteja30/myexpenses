@@ -2616,7 +2616,7 @@ async function runAiSpendingAudit() {
 
     try {
         if (apiKey && navigator.onLine) {
-            const systemPrompt = `You are Antigravity, a certified personal financial doctor. Below is the user's monthly financial snapshot:
+            const systemPrompt = `You are a certified personal financial doctor. Below is the user's monthly financial snapshot:
 - Income: ₹${ctx.income}
 - Monthly Expenses: ₹${ctx.monthlyExpenses} (Needs: ₹${ctx.monthlyNeeds}, Wants: ₹${ctx.monthlyWants}, Investments/Savings: ₹${ctx.monthlyInvestments})
 - Net Savings: ₹${ctx.savings} (${ctx.savingsRate.toFixed(1)}% savings rate)
@@ -2873,7 +2873,7 @@ async function submitAiQuery() {
 
     try {
         if (apiKey && navigator.onLine) {
-            const systemPrompt = `You are Antigravity, an expert personal financial advisor. Below is the user's live financial data:
+            const systemPrompt = `You are an expert personal financial advisor. Below is the user's live financial data:
 - Monthly Income: ₹${ctx.income}
 - Total Spent This Month: ₹${ctx.monthlyExpenses} (Needs: ₹${ctx.monthlyNeeds}, Wants: ₹${ctx.monthlyWants}, Investments/Savings: ₹${ctx.monthlyInvestments})
 - Net Monthly Savings: ₹${ctx.savings} (${ctx.savingsRate.toFixed(1)}% savings rate)
@@ -2911,7 +2911,7 @@ Answer the user's question directly, practically, and with exact numbers from th
                 </div>
                 <div class="ai-bubble-bot p-3 border shadow-xs small" style="max-width: 85%;">
                     <div class="d-flex justify-content-between align-items-center mb-1">
-                        <span class="fw-bold text-primary" style="font-size: 0.78rem;">Antigravity AI Advisor</span>
+                        <span class="fw-bold text-primary" style="font-size: 0.78rem;">AI Financial Advisor</span>
                         <span class="text-muted" style="font-size: 0.65rem;">${nowTime}</span>
                     </div>
                     <div class="ai-bubble-content">${aiResponseHtml}</div>
@@ -3093,8 +3093,8 @@ function clearAiChat() {
                     🤖
                 </div>
                 <div class="ai-bubble-bot p-3 rounded-3 shadow-xs small" style="max-width: 85%;">
-                    <div class="fw-bold text-primary mb-1">Antigravity Financial Advisor</div>
-                    <div>Hello! I am your Antigravity Copilot. I have analyzed your transactions, budgets, and savings goals. Ask me anything or tap one of the suggested prompts below!</div>
+                    <div class="fw-bold text-primary mb-1">AI Financial Advisor</div>
+                    <div>Hello! I have loaded your live financial records. Ask me anything about budgeting, saving, debt payoff strategies, or check if you can afford an upcoming expense.</div>
                 </div>
             </div>
         `;
@@ -3430,9 +3430,9 @@ function runAffordabilitySimulation() {
     if (resultBox) {
         resultBox.className = `p-3 rounded-3 border bg-white shadow-xs ${alertClass} d-block`;
         resultBox.innerHTML = `
-            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                <span class="badge ${badgeClass} px-2 py-1 fs-6">${verdict}</span>
-                <span class="text-muted small">Impact Analysis: <strong>${escapeHtml(name)}</strong> (₹${price.toLocaleString('en-IN')})</span>
+            <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+                <span class="badge ${badgeClass} px-2 py-1 text-wrap text-start lh-sm" style="font-size: 0.78rem;">${verdict}</span>
+                <span class="text-muted small text-truncate" style="max-width: 100%;">Impact: <strong>${escapeHtml(name)}</strong> (₹${price.toLocaleString('en-IN')})</span>
             </div>
             <p class="small text-dark mb-3" style="line-height: 1.55;">${explanation}</p>
             <div class="row g-2 mb-3 text-center">
