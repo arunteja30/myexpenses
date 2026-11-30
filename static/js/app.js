@@ -110,6 +110,7 @@ const STORAGE_KEYS = {
     NET_WORTH: 'myexpenses_data_networth',
     GUEST_USER: 'myexpenses_guest_user',
     GEMINI_KEY: 'myexpenses_gemini_key',
+    GEMINI_MODEL: 'myexpenses_gemini_model',
     CUSTOM_CATEGORIES: 'myexpenses_data_custom_categories',
     VISITED: 'myexpenses_visited'
 };
@@ -141,7 +142,7 @@ function loadAllLocalData() {
         }
 
         const storedExpenses = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSES));
-        if (Array.isArray(storedExpenses) && storedExpenses.length > 0) {
+        if (Array.isArray(storedExpenses)) {
             state.expenses = storedExpenses;
         }
 
@@ -1250,13 +1251,6 @@ function setupUserDataListeners(uid) {
         const offlineQueue = JSON.parse(localStorage.getItem('myexpenses_offline_queue') || '[]');
         offlineQueue.forEach(item => {
             if (!list.some(e => e.id === item.id)) list.unshift(item);
-        });
-
-        // Retain any locally-added expenses not yet reflected in cloud snapshot
-        state.expenses.forEach(localExp => {
-            if (!list.some(e => e.id === localExp.id)) {
-                list.unshift(localExp);
-            }
         });
 
         list.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
@@ -2449,29 +2443,40 @@ async function handleSaveGeminiKey(e) {
     const keyInput = document.getElementById('settings-gemini-key');
     const key = keyInput ? keyInput.value.trim() : '';
     discoveredGeminiModel = null;
+    lastUsedGeminiModel = null;
+    try { localStorage.removeItem(STORAGE_KEYS.GEMINI_MODEL); } catch (e) {}
     setGeminiApiKey(key);
     if (!key) {
         showToast("Key cleared. Using built-in local AI.", "info");
         return;
     }
-    showToast("Verifying Gemini API key...", "info");
+    showToast("Connecting to Google Gemini...", "info");
     try {
         const model = await discoverAvailableGeminiModel(key);
         if (model) {
             discoveredGeminiModel = model;
-            showToast(`Gemini Live AI connected (${model})!`, "success");
+            lastUsedGeminiModel = model;
+            try { localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, model); } catch (e) {}
+            initGeminiSettingsUI();
+            renderAiStatusBanner();
+            showToast(`Gemini Live connected (${model})!`, "success");
         } else {
-            showToast("Key saved, but no Gemini model responded. Check key permissions.", "warning");
+            showToast("Key saved, but no active Gemini model responded. Check key permissions.", "warning");
         }
     } catch (err) {
-        showToast(`Key saved, verification notice: ${err.message}`, "warning");
+        showToast(`Key saved, notice: ${err.message}`, "warning");
     }
 }
 
 function handleRemoveGeminiKey() {
     setGeminiApiKey('');
+    discoveredGeminiModel = null;
+    lastUsedGeminiModel = null;
+    try { localStorage.removeItem(STORAGE_KEYS.GEMINI_MODEL); } catch (e) {}
     const keyInput = document.getElementById('settings-gemini-key');
     if (keyInput) keyInput.value = '';
+    initGeminiSettingsUI();
+    renderAiStatusBanner();
     showToast("Gemini key removed. Reverted to built-in AI.", "info");
 }
 
@@ -2480,12 +2485,13 @@ function initGeminiSettingsUI() {
     const keyInput = document.getElementById('settings-gemini-key');
     const statusBadge = document.getElementById('settings-gemini-status');
     const removeBtn = document.getElementById('btn-remove-gemini-key');
+    const activeModel = discoveredGeminiModel || localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || '';
 
     if (keyInput && key) keyInput.value = key;
     if (statusBadge) {
         if (key) {
             statusBadge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
-            statusBadge.innerHTML = '<i class="bi bi-stars me-1"></i>Gemini Live AI Active';
+            statusBadge.innerHTML = `<i class="bi bi-stars me-1"></i>Gemini Live Active${activeModel ? ` (${activeModel})` : ''}`;
         } else {
             statusBadge.className = 'badge bg-primary-subtle text-primary border border-primary-subtle small';
             statusBadge.innerHTML = '<i class="bi bi-cpu me-1"></i>Built-in AI Active';
@@ -2498,14 +2504,26 @@ function initGeminiSettingsUI() {
 
 function renderAiStatusBanner() {
     const key = getGeminiApiKey();
-    const badge = document.getElementById('ai-diag-engine-badge');
-    if (badge) {
+    const activeModel = discoveredGeminiModel || localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || 'gemini-flash-lite-latest';
+    const diagBadge = document.getElementById('ai-diag-engine-badge');
+    const chatBadge = document.getElementById('ai-chat-engine-badge');
+
+    if (diagBadge) {
         if (key) {
-            badge.className = 'badge bg-white bg-opacity-20 text-white border border-white-50 small';
-            badge.innerHTML = '<i class="bi bi-stars me-1"></i>Gemini Live AI';
+            diagBadge.className = 'badge bg-white bg-opacity-20 text-white border border-white-50 small';
+            diagBadge.innerHTML = `<i class="bi bi-stars me-1"></i>Gemini Live (${activeModel})`;
         } else {
-            badge.className = 'badge bg-white bg-opacity-20 text-white border border-white-50 small';
-            badge.innerHTML = '<i class="bi bi-cpu me-1"></i>Built-in AI';
+            diagBadge.className = 'badge bg-white bg-opacity-20 text-white border border-white-50 small';
+            diagBadge.innerHTML = '<i class="bi bi-cpu me-1"></i>Built-in AI';
+        }
+    }
+    if (chatBadge) {
+        if (key) {
+            chatBadge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
+            chatBadge.innerHTML = `<i class="bi bi-stars me-1"></i>Gemini Live (${activeModel})`;
+        } else {
+            chatBadge.className = 'badge bg-body-tertiary text-muted border small';
+            chatBadge.innerHTML = '<i class="bi bi-cpu me-1"></i>Built-in AI';
         }
     }
 }
@@ -2608,33 +2626,88 @@ function buildFinancialContextPayload() {
     };
 }
 
-let discoveredGeminiModel = null;
+const DISCONTINUED_GEMINI_MODELS = ['gemini-2.0', 'gemini-2.5-flash', 'gemini-2.5-pro'];
+
+let rawStoredModel = null;
+try {
+    rawStoredModel = localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || null;
+    if (rawStoredModel && DISCONTINUED_GEMINI_MODELS.some(d => rawStoredModel.includes(d))) {
+        localStorage.removeItem(STORAGE_KEYS.GEMINI_MODEL);
+        rawStoredModel = null;
+    }
+} catch (e) {}
+
+let discoveredGeminiModel = rawStoredModel;
+let lastUsedGeminiModel = discoveredGeminiModel;
+
+async function discoverAvailableGeminiModels(apiKey) {
+    if (!apiKey) return [];
+    try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+        if (!res.ok) return [];
+        const data = await res.json().catch(() => ({}));
+        const valid = (data.models || [])
+            .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+            .map(m => m.name.replace(/^models\//, ''));
+
+        // Exclude discontinued / blocked models
+        const active = valid.filter(m => !DISCONTINUED_GEMINI_MODELS.some(d => m.includes(d)));
+
+        const priorityOrder = [
+            'gemini-3.5-flash-lite',
+            'gemini-flash-lite-latest',
+            'gemini-3.1-flash-lite',
+            'gemini-3-flash-preview',
+            'gemini-4-hydrogen',
+            'gemini-3.8-flash',
+            'gemini-flash-latest'
+        ];
+
+        const sorted = [];
+        for (const p of priorityOrder) {
+            if (active.includes(p) && !sorted.includes(p)) sorted.push(p);
+        }
+        for (const m of active) {
+            if (m.includes('flash') && !sorted.includes(m)) sorted.push(m);
+        }
+        for (const m of active) {
+            if (!sorted.includes(m)) sorted.push(m);
+        }
+        return sorted;
+    } catch (e) {
+        console.warn("Model discovery error:", e);
+        return [];
+    }
+}
 
 async function discoverAvailableGeminiModel(apiKey) {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
-    if (!res.ok) return null;
-    const data = await res.json().catch(() => ({}));
-    const valid = (data.models || []).filter(m =>
-        Array.isArray(m.supportedGenerationMethods) &&
-        m.supportedGenerationMethods.includes('generateContent')
-    );
-    if (valid.length === 0) return null;
-    const preferred =
-        valid.find(m => m.name.includes('3.8-flash')) ||
-        valid.find(m => m.name.includes('3.') && m.name.includes('flash')) ||
-        [...valid].reverse().find(m => m.name.includes('flash')) ||
-        valid[0];
-    return preferred.name.replace(/^models\//, '');
+    const list = await discoverAvailableGeminiModels(apiKey);
+    return list.length > 0 ? list[0] : null;
 }
 
 async function callGeminiAPI(systemPrompt, userQuery) {
     const apiKey = getGeminiApiKey();
     if (!apiKey) throw new Error("No Gemini API key configured.");
 
-    const defaultModels = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'];
-    const candidateModels = discoveredGeminiModel
-        ? [discoveredGeminiModel, ...defaultModels.filter(m => m !== discoveredGeminiModel)]
-        : defaultModels;
+    const defaultFastModels = [
+        'gemini-3.5-flash-lite',
+        'gemini-flash-lite-latest',
+        'gemini-3.1-flash-lite',
+        'gemini-3-flash-preview',
+        'gemini-4-hydrogen',
+        'gemini-3.8-flash',
+        'gemini-flash-latest'
+    ];
+
+    let candidateModels = [];
+    if (discoveredGeminiModel && !DISCONTINUED_GEMINI_MODELS.some(d => discoveredGeminiModel.includes(d))) {
+        candidateModels.push(discoveredGeminiModel);
+    }
+    for (const m of defaultFastModels) {
+        if (!candidateModels.includes(m) && !DISCONTINUED_GEMINI_MODELS.some(d => m.includes(d))) {
+            candidateModels.push(m);
+        }
+    }
 
     const payload = {
         contents: [
@@ -2672,26 +2745,46 @@ async function callGeminiAPI(systemPrompt, userQuery) {
     };
 
     let lastError = null;
+    const attempted = new Set();
+
     for (const model of candidateModels) {
+        attempted.add(model);
         try {
             const out = await tryModel(model);
             discoveredGeminiModel = model;
+            lastUsedGeminiModel = model;
+            try { localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, model); } catch (e) {}
+            renderAiStatusBanner();
             return out;
         } catch (err) {
             lastError = err;
-            // Fail fast only on invalid key / auth errors (401/403 or explicit API key error)
             const msgLower = (err.message || '').toLowerCase();
+            // Fail fast only on invalid key / auth errors (401/403 or explicit API key error)
             if (err.status === 401 || err.status === 403 || msgLower.includes('api key not valid')) {
                 throw err;
             }
         }
     }
 
-    // Dynamic fallback: query /v1beta/models to find any active generateContent model on this key
-    const autoModel = await discoverAvailableGeminiModel(apiKey);
-    if (autoModel && !candidateModels.includes(autoModel)) {
-        discoveredGeminiModel = autoModel;
-        return await tryModel(autoModel);
+    // Dynamic discovery fallback: query /v1beta/models to find any active model not yet attempted
+    const discoveredList = await discoverAvailableGeminiModels(apiKey);
+    for (const model of discoveredList) {
+        if (attempted.has(model)) continue;
+        attempted.add(model);
+        try {
+            const out = await tryModel(model);
+            discoveredGeminiModel = model;
+            lastUsedGeminiModel = model;
+            try { localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, model); } catch (e) {}
+            renderAiStatusBanner();
+            return out;
+        } catch (err) {
+            lastError = err;
+            const msgLower = (err.message || '').toLowerCase();
+            if (err.status === 401 || err.status === 403 || msgLower.includes('api key not valid')) {
+                throw err;
+            }
+        }
     }
 
     throw lastError || new Error("No supported Gemini model responded.");
@@ -2742,7 +2835,7 @@ Provide:
             const geminiResponse = await callGeminiAPI(systemPrompt, "Provide my comprehensive spending audit and optimization advice.");
             if (titleEl) {
                 titleEl.className = "small fw-bold text-primary";
-                titleEl.textContent = "AI Financial Health Audit (Gemini Live)";
+                titleEl.textContent = `AI Financial Health Audit (Gemini Live · ${lastUsedGeminiModel || 'Active'})`;
             }
             if (summaryEl) summaryEl.innerHTML = formatAiResponseHtml(geminiResponse);
             generateLocalAiSpendingAudit(ctx, true);
@@ -3020,8 +3113,9 @@ Answer the user's question directly, practically, and with exact numbers from th
             const botDiv = document.createElement('div');
             botDiv.className = 'ai-msg ai-msg-bot d-flex gap-2 mb-3';
             const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const activeModel = lastUsedGeminiModel || discoveredGeminiModel || '';
             const engineBadge = usedGeminiLive
-                ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.62rem;"><i class="bi bi-stars me-1"></i>Gemini Live</span>`
+                ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.62rem;"><i class="bi bi-stars me-1"></i>Gemini Live${activeModel ? ` (${activeModel})` : ''}</span>`
                 : `<span class="badge bg-body-tertiary text-muted border" style="font-size: 0.62rem;"><i class="bi bi-cpu me-1"></i>Built-in AI</span>`;
             botDiv.innerHTML = `
                 <div class="cat-avatar cat-avatar-custom flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.95rem;">
@@ -3724,9 +3818,106 @@ function resetFilters() {
     renderExpensesTable();
 }
 
+const selectedExpenseIds = new Set();
+let currentFilteredExpenses = [];
+
+function updateBulkSelectionUI() {
+    const selectAllEl = document.getElementById('select-all-expenses');
+    const deleteBtn = document.getElementById('btn-bulk-delete-expenses');
+    const countEl = document.getElementById('selected-expenses-count');
+
+    const totalVisible = currentFilteredExpenses.length;
+    const selectedVisibleCount = currentFilteredExpenses.filter(e => selectedExpenseIds.has(e.id)).length;
+    const totalSelected = selectedExpenseIds.size;
+
+    if (countEl) countEl.textContent = totalSelected;
+    if (deleteBtn) deleteBtn.classList.toggle('d-none', totalSelected === 0);
+
+    if (selectAllEl) {
+        if (totalVisible === 0) {
+            selectAllEl.checked = false;
+            selectAllEl.indeterminate = false;
+            selectAllEl.disabled = true;
+        } else {
+            selectAllEl.disabled = false;
+            selectAllEl.checked = (selectedVisibleCount === totalVisible);
+            selectAllEl.indeterminate = (selectedVisibleCount > 0 && selectedVisibleCount < totalVisible);
+        }
+    }
+}
+
+function toggleExpenseSelection(id, checkbox) {
+    if (checkbox && checkbox.checked) {
+        selectedExpenseIds.add(id);
+    } else {
+        selectedExpenseIds.delete(id);
+    }
+    updateBulkSelectionUI();
+}
+
+function toggleSelectAllExpenses(masterCheckbox) {
+    const shouldSelect = Boolean(masterCheckbox && masterCheckbox.checked);
+    currentFilteredExpenses.forEach(exp => {
+        if (shouldSelect) {
+            selectedExpenseIds.add(exp.id);
+        } else {
+            selectedExpenseIds.delete(exp.id);
+        }
+    });
+    document.querySelectorAll('.expense-select-cb').forEach(cb => {
+        cb.checked = shouldSelect;
+    });
+    updateBulkSelectionUI();
+}
+
+async function deleteSelectedExpenses() {
+    if (selectedExpenseIds.size === 0) return;
+    const count = selectedExpenseIds.size;
+    if (!confirm(`Are you sure you want to permanently delete ${count} selected expense(s)? This cannot be undone.`)) {
+        return;
+    }
+
+    const idsToDelete = new Set(selectedExpenseIds);
+    state.expenses = state.expenses.filter(e => !idsToDelete.has(e.id));
+    persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+
+    // Clean any matching items from offline queue
+    try {
+        const queue = JSON.parse(localStorage.getItem('myexpenses_offline_queue') || '[]');
+        if (queue.length > 0) {
+            const remainingQueue = queue.filter(item => !idsToDelete.has(item.id));
+            localStorage.setItem('myexpenses_offline_queue', JSON.stringify(remainingQueue));
+        }
+    } catch (e) {}
+
+    // Cloud multi-path delete if logged in
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            const updates = {};
+            idsToDelete.forEach(id => { updates[id] = null; });
+            await db.ref(`users/${state.user.uid}/expenses`).update(updates);
+        } catch (err) {
+            console.warn("Cloud bulk delete notice:", err);
+        }
+    }
+
+    selectedExpenseIds.clear();
+    renderExpensesTable();
+    renderDashboard();
+    renderReportsChart();
+    calculateLatteFactor();
+    showToast(`Deleted ${count} selected expense(s).`, "success");
+}
+
 function renderExpensesTable() {
     const listContainer = document.getElementById('expenses-full-list');
     const { category, type, search, dateRange } = state.filter;
+
+    // Prune any selected IDs that no longer exist
+    const existingIds = new Set(state.expenses.map(e => e.id));
+    for (const id of Array.from(selectedExpenseIds)) {
+        if (!existingIds.has(id)) selectedExpenseIds.delete(id);
+    }
 
     const now = new Date();
     const todayStr = now.toISOString().split('T')[0];
@@ -3761,21 +3952,27 @@ function renderExpensesTable() {
         return true;
     });
 
+    currentFilteredExpenses = filtered;
+
     const totalAmount = filtered.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
     document.getElementById('filter-count').textContent = filtered.length;
     document.getElementById('filter-total').textContent = `₹${totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
     if (filtered.length === 0) {
         if (listContainer) listContainer.innerHTML = `<div class="text-center text-muted py-4 small">No matching expenses found.</div>`;
+        updateBulkSelectionUI();
         return;
     }
 
     if (listContainer) {
         listContainer.innerHTML = filtered.map(exp => {
             const meta = getCategoryMeta(exp.category);
+            const isChecked = selectedExpenseIds.has(exp.id) ? 'checked' : '';
             return `
                 <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom">
                     <div class="d-flex align-items-center min-w-0 flex-grow-1 me-2">
+                        <input class="form-check-input expense-select-cb me-2 me-md-3 flex-shrink-0" type="checkbox"
+                            value="${exp.id}" ${isChecked} onchange="toggleExpenseSelection('${exp.id}', this)" style="cursor: pointer;">
                         <div class="cat-avatar ${meta.class} me-2 me-md-3 flex-shrink-0" style="font-size: 1.15rem;">
                             ${meta.emoji ? `<span>${meta.emoji}</span>` : `<i class="bi ${meta.icon}"></i>`}
                         </div>
@@ -3805,6 +4002,7 @@ function renderExpensesTable() {
             `;
         }).join('');
     }
+    updateBulkSelectionUI();
 }
 
 // ==========================================
@@ -4100,6 +4298,14 @@ function openClearExpensesModal() {
         return;
     }
 
+    const isRegistered = Boolean(typeof auth !== 'undefined' && auth && auth.currentUser && state.user && !state.user.isGuest);
+    if (!isRegistered) {
+        if (confirm(`Are you sure you want to permanently delete all ${state.expenses.length} expense transaction(s)? This cannot be undone.`)) {
+            executeClearAllExpenses();
+        }
+        return;
+    }
+
     const modalEl = document.getElementById('clearExpensesPasswordModal');
     if (!modalEl) return;
 
@@ -4117,21 +4323,11 @@ function openClearExpensesModal() {
     }
     if (pwdInput) pwdInput.value = '';
 
-    const isRegistered = Boolean(typeof auth !== 'undefined' && auth && auth.currentUser && state.user && !state.user.isGuest);
-    if (isRegistered) {
-        if (pwdLabel) pwdLabel.textContent = `Account Password (${auth.currentUser.email})`;
-        if (pwdHelp) pwdHelp.textContent = 'Please enter your account password to authorize permanent deletion of all expenses.';
-        if (pwdInput) {
-            pwdInput.type = 'password';
-            pwdInput.placeholder = 'Enter your account password';
-        }
-    } else {
-        if (pwdLabel) pwdLabel.innerHTML = `Type <strong>DELETE</strong> to Confirm (Guest Profile)`;
-        if (pwdHelp) pwdHelp.textContent = 'You are currently in Guest mode without a password-protected cloud account. Type DELETE to confirm purge.';
-        if (pwdInput) {
-            pwdInput.type = 'text';
-            pwdInput.placeholder = 'Type DELETE';
-        }
+    if (pwdLabel) pwdLabel.textContent = `Account Password (${auth.currentUser.email})`;
+    if (pwdHelp) pwdHelp.textContent = 'Please enter your account password to authorize permanent deletion of all expenses from your cloud account.';
+    if (pwdInput) {
+        pwdInput.type = 'password';
+        pwdInput.placeholder = 'Enter your account password';
     }
 
     if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
@@ -4147,6 +4343,86 @@ function confirmClearAllExpenses() {
     openClearExpensesModal();
 }
 
+async function executeClearAllExpenses() {
+    state.expenses = [];
+    persistLocalData(STORAGE_KEYS.EXPENSES, []);
+    localStorage.removeItem('myexpenses_offline_queue');
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}/expenses`).remove();
+        } catch (err) {
+            console.warn("Cloud clear notice:", err);
+        }
+    }
+
+    renderDashboard();
+    renderExpensesTable();
+    renderReportsChart();
+    calculateLatteFactor();
+    showToast("All expense transactions have been permanently cleared.", "success");
+}
+
+async function confirmResetAllData() {
+    if (!confirm("⚠️ FACTORY RESET ALL DATA:\n\nAre you sure you want to completely reset all data to zero?\n\nThis will clear:\n• All Expense Transactions\n• Monthly Income & Budget\n• Savings Goal & Emergency Fund\n• Category Budgets & Custom Categories\n• Subscriptions & Wishlist\n• Net Worth Assets & Debts\n\nThis cannot be undone!")) {
+        return;
+    }
+
+    state.expenses = [];
+    state.profile = {
+        username: state.user && !state.user.isGuest ? (state.profile.username || "User") : "Guest",
+        email: state.user ? (state.user.email || "") : "",
+        monthly_income: 0,
+        monthly_budget: 0,
+        emergency_fund_balance: 0,
+        saved_by_control: 0
+    };
+    state.goal = { target_amount: 0, target_months: 1 };
+    state.budgets = {};
+    state.subscriptions = [];
+    state.wishlist = [];
+    state.netWorth = { cash: 0, stocks: 0, epf: 0, other: 0, cards: 0, personal: 0, vehicle: 0, home: 0 };
+    state.customCategories = [];
+
+    // Clear local storage
+    persistLocalData(STORAGE_KEYS.EXPENSES, []);
+    persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
+    persistLocalData(STORAGE_KEYS.GOAL, state.goal);
+    persistLocalData(STORAGE_KEYS.BUDGETS, {});
+    persistLocalData(STORAGE_KEYS.SUBSCRIPTIONS, []);
+    persistLocalData(STORAGE_KEYS.WISHLIST, []);
+    persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
+    persistLocalData(STORAGE_KEYS.CUSTOM_CATEGORIES, []);
+    localStorage.removeItem('myexpenses_offline_queue');
+
+    // Cloud reset if logged in
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}`).set({
+                profile: state.profile,
+                goal: state.goal,
+                netWorth: state.netWorth,
+                expenses: null,
+                budgets: null,
+                subscriptions: null,
+                wishlist: null,
+                customCategories: null
+            });
+        } catch (err) {
+            console.warn("Cloud reset notice:", err);
+        }
+    }
+
+    // Refresh all views
+    renderDashboard();
+    renderExpensesTable();
+    renderReportsChart();
+    updateUserUI();
+    updateBudgetsUI();
+    calculateLatteFactor();
+    showToast("All application data has been reset to zero.", "success");
+}
+
 async function handleVerifyPasswordAndClear(e) {
     e.preventDefault();
 
@@ -4157,79 +4433,56 @@ async function handleVerifyPasswordAndClear(e) {
 
     if (!pwdInput) return;
     const enteredValue = pwdInput.value;
-if (!enteredValue) {
-    if (errorEl) {
-        errorEl.textContent = "Please enter your password.";
-        errorEl.classList.remove('d-none');
+    if (!enteredValue) {
+        if (errorEl) {
+            errorEl.textContent = "Please enter your password.";
+            errorEl.classList.remove('d-none');
+        }
+        return;
     }
-    return;
+
+    if (errorEl) errorEl.classList.add('d-none');
+    if (spinner) spinner.classList.remove('d-none');
+    if (submitBtn) submitBtn.disabled = true;
+
+    try {
+        const isRegistered = Boolean(typeof auth !== 'undefined' && auth && auth.currentUser && state.user && !state.user.isGuest);
+        if (isRegistered) {
+            const email = auth.currentUser.email;
+            if (!firebase || !firebase.auth || !firebase.auth.EmailAuthProvider) {
+                throw new Error("Authentication service is unavailable.");
+            }
+            const credential = firebase.auth.EmailAuthProvider.credential(email, enteredValue);
+            await auth.currentUser.reauthenticateWithCredential(credential);
+        }
+
+        await executeClearAllExpenses();
+
+        const modalEl = document.getElementById('clearExpensesPasswordModal');
+        if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+            const modal = bootstrap.Modal.getInstance(modalEl);
+            if (modal) modal.hide();
+        }
+    } catch (err) {
+        console.error("Password verification error:", err);
+        if (errorEl) {
+            let msg = err.message || "Password verification failed.";
+            if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
+                msg = "Incorrect account password. Deletion blocked.";
+            } else if (err.code === 'auth/too-many-requests') {
+                msg = "Too many failed attempts. Please try again later.";
+            }
+            errorEl.textContent = msg;
+            errorEl.classList.remove('d-none');
+        }
+        if (pwdInput) {
+            pwdInput.select();
+        }
+    } finally {
+        if (spinner) spinner.classList.add('d-none');
+        if (submitBtn) submitBtn.disabled = false;
+    }
 }
-
-if (errorEl) errorEl.classList.add('d-none');
-if (spinner) spinner.classList.remove('d-none');
-if (submitBtn) submitBtn.disabled = true;
-
-try {
-    const isRegistered = Boolean(typeof auth !== 'undefined' && auth && auth.currentUser && state.user && !state.user.isGuest);
-
-    if (isRegistered) {
-        const email = auth.currentUser.email;
-        if (!firebase || !firebase.auth || !firebase.auth.EmailAuthProvider) {
-            throw new Error("Authentication service is unavailable.");
-        }
-        const credential = firebase.auth.EmailAuthProvider.credential(email, enteredValue);
-        await auth.currentUser.reauthenticateWithCredential(credential);
-    } else {
-        if (enteredValue.trim() !== 'DELETE' && enteredValue.trim() !== 'delete') {
-            throw new Error("Confirmation text did not match. Please type DELETE to confirm.");
-        }
-    }
-
-    // --- PASSWORD AUTHENTICATED SUCCESSFULLY ---
-    state.expenses = [];
-    persistLocalData(STORAGE_KEYS.EXPENSES, []);
-    localStorage.removeItem('myexpenses_offline_queue');
-
-    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
-        try {
-            await db.ref(`users/${state.user.uid}/expenses`).remove();
-        } catch (err) {
-            console.warn("Cloud clear failed:", err);
-        }
-    }
-
-    if (state.activeView === 'dashboard') renderDashboard();
-    if (state.activeView === 'expenses') renderExpensesTable();
-    if (state.activeView === 'reports') renderReportsChart();
-    calculateLatteFactor();
-
-    const modalEl = document.getElementById('clearExpensesPasswordModal');
-    if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
-        const modal = bootstrap.Modal.getInstance(modalEl);
-        if (modal) modal.hide();
-    }
-
-    showToast("Password verified: All expenses permanently cleared.", "success");
-} catch (err) {
-    console.error("Password verification error:", err);
-    if (errorEl) {
-        let msg = err.message || "Password verification failed.";
-        if (err.code === 'auth/wrong-password' || err.code === 'auth/invalid-credential') {
-            msg = "Incorrect account password. Deletion blocked.";
-        } else if (err.code === 'auth/too-many-requests') {
-            msg = "Too many failed attempts. Please try again later.";
-        }
-        errorEl.textContent = msg;
-        errorEl.classList.remove('d-none');
-    }
-    if (pwdInput) {
-        pwdInput.select();
-    }
-} finally {
-    if (spinner) spinner.classList.add('d-none');
-    if (submitBtn) submitBtn.disabled = false;
-}
-                    }
 
 // ==========================================
 // Reports & Chart.js Visualizations
