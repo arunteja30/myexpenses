@@ -1,10 +1,16 @@
 {
   "hosting": {
-    "public": "public",
+    "public": ".",
     "ignore": [
       "firebase.json",
       "**/.*",
-      "**/node_modules/**"
+      "**/node_modules/**",
+      "templates/**",
+      "*.py",
+      "requirements.txt",
+      "run.sh",
+      "render.yaml",
+      "README.md"
     ],
     "rewrites": [
       {

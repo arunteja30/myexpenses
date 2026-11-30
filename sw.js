@@ -2,11 +2,12 @@
  * Service Worker for Smart Expense Manager (Static PWA)
  */
 
-const CACHE_NAME = 'expense-manager-static-v2';
+const CACHE_NAME = 'expense-manager-static-v3';
 
 const STATIC_ASSETS = [
     './',
     'index.html',
+    'manifest.json',
     'static/css/style.css',
     'static/js/app.js',
     'static/manifest.json',
@@ -61,7 +62,7 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
     // Bypass Firebase Realtime Database and Auth endpoints so network calls always flow through
-    if (url.hostname.includes('firebasedatabase.app') || 
+    if (url.hostname.includes('firebasedatabase.app') ||
         url.hostname.includes('identitytoolkit.googleapis.com') ||
         url.hostname.includes('securetoken.googleapis.com')) {
         return;
@@ -70,11 +71,17 @@ self.addEventListener('fetch', (event) => {
     // Skip non-GET requests
     if (event.request.method !== 'GET') return;
 
-    // For HTML navigation requests, use Network-First, fallback to cached index.html
+    // For HTML navigation requests, use Network-First, fallback to cached index.html on offline or 404
     if (event.request.mode === 'navigate') {
         event.respondWith(
             fetch(event.request)
-                .catch(() => caches.match('index.html'))
+                .then(networkResponse => {
+                    if (!networkResponse || networkResponse.status === 404) {
+                        return caches.match('index.html').then(res => res || caches.match('./') || networkResponse);
+                    }
+                    return networkResponse;
+                })
+                .catch(() => caches.match('index.html').then(res => res || caches.match('./')))
         );
         return;
     }
