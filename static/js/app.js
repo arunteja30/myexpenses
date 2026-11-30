@@ -1,9 +1,10 @@
 /**
  * Smart Expense Manager - Static Client App
  * Powered by Firebase Realtime Database & Firebase Auth
+ * Enhanced with Mobile-First UX, 50/30/20 Analyzer, 48-Hour Wishlist, Emergency Runway & Net Worth
  */
 
-// 1. Firebase Configuration (From your project credentials)
+// 1. Firebase Configuration
 const firebaseConfig = {
     apiKey: "AIzaSyD7Hn3802C2S2TWchEJkUcJvCh_QxRWobs",
     authDomain: "myexpenses-6e185.firebaseapp.com",
@@ -34,20 +35,44 @@ const state = {
     profile: {
         username: "Guest",
         email: "",
-        monthly_income: 50000
+        monthly_income: 50000,
+        emergency_fund_balance: 100000,
+        saved_by_control: 0
     },
     goal: {
         target_amount: 100000,
         target_months: 3
     },
+    budgets: {
+        Food: 10000,
+        Transportation: 4000,
+        Entertainment: 3000,
+        Shopping: 5000,
+        Bills: 6000,
+        Healthcare: 2000
+    },
+    netWorth: {
+        cash: 50000,
+        stocks: 100000,
+        epf: 80000,
+        other: 20000,
+        cards: 5000,
+        personal: 0,
+        vehicle: 0,
+        home: 0
+    },
+    subscriptions: [],
+    wishlist: [],
     expenses: [],
     activeView: "landing",
     authMode: "login",
+    activeAdvisorTab: "503020",
     reportsChart: null,
     filter: {
         category: "",
         type: "",
-        search: ""
+        search: "",
+        dateRange: "all"
     }
 };
 
@@ -71,6 +96,65 @@ window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
 });
+
+// ==========================================
+// Network Status & Offline Sync
+// ==========================================
+function initNetworkListeners() {
+    window.addEventListener('online', updateNetworkStatus);
+    window.addEventListener('offline', updateNetworkStatus);
+    updateNetworkStatus();
+}
+
+function updateNetworkStatus() {
+    const isOnline = navigator.onLine;
+    const badge = document.getElementById('network-status');
+    if (!badge) return;
+
+    if (isOnline) {
+        badge.className = 'badge rounded-pill bg-light text-dark py-1 px-2 border';
+        badge.innerHTML = '<i class="bi bi-wifi text-success"></i><span class="d-none d-sm-inline ms-1">Online</span>';
+        syncOfflineQueue();
+    } else {
+        badge.className = 'badge rounded-pill bg-warning-subtle text-warning py-1 px-2 border border-warning';
+        badge.innerHTML = '<i class="bi bi-wifi-off"></i><span class="d-none d-sm-inline ms-1">Offline</span>';
+        showToast("You are offline. Expenses will be saved locally and synced once reconnected.", "warning");
+    }
+}
+
+function saveExpenseOffline(expenseData) {
+    const queue = JSON.parse(localStorage.getItem('myexpenses_offline_queue') || '[]');
+    const tempId = 'offline_' + Date.now();
+    queue.push({ ...expenseData, id: tempId, isOffline: true });
+    localStorage.setItem('myexpenses_offline_queue', JSON.stringify(queue));
+
+    state.expenses.unshift({ ...expenseData, id: tempId, isOffline: true });
+    renderDashboard();
+    showToast("Saved offline! Will sync when reconnected.", "info");
+}
+
+async function syncOfflineQueue() {
+    if (!state.user || !db) return;
+    const queue = JSON.parse(localStorage.getItem('myexpenses_offline_queue') || '[]');
+    if (queue.length === 0) return;
+
+    const successful = [];
+    for (const item of queue) {
+        try {
+            const { id, isOffline, ...cleanData } = item;
+            await db.ref(`users/${state.user.uid}/expenses`).push(cleanData);
+            successful.push(id);
+        } catch (err) {
+            console.error("Failed to sync item:", item, err);
+        }
+    }
+
+    if (successful.length > 0) {
+        const remaining = queue.filter(item => !successful.includes(item.id));
+        localStorage.setItem('myexpenses_offline_queue', JSON.stringify(remaining));
+        showToast(`Synced ${successful.length} offline expenses to cloud!`, "success");
+    }
+}
 
 // ==========================================
 // Theme Management
@@ -103,7 +187,7 @@ function showToast(message, type = 'primary') {
     const toastMsg = document.getElementById('toastMessage');
     if (!toastEl || !toastMsg) return;
 
-    toastEl.className = `toast align-items-center text-white bg-${type} border-0`;
+    toastEl.className = `toast align-items-center text-white bg-${type} border-0 shadow`;
     toastMsg.textContent = message;
     const toast = new bootstrap.Toast(toastEl, { delay: 3500 });
     toast.show();
@@ -113,44 +197,30 @@ function showToast(message, type = 'primary') {
 // View Router & Navigation
 // ==========================================
 function navigate(viewName, params = {}) {
-    // If not authenticated, restrict protected views to auth or landing
     if (!state.user && !['landing', 'auth'].includes(viewName)) {
         viewName = 'landing';
     }
 
     state.activeView = viewName;
 
-    // Hide all app views
     document.querySelectorAll('.app-view').forEach(view => {
         view.classList.add('d-none');
     });
 
-    // Show target view
     const targetEl = document.getElementById(`view-${viewName}`);
     if (targetEl) {
         targetEl.classList.remove('d-none');
         window.scrollTo({ top: 0, behavior: 'smooth' });
     }
 
-    // Update active state in top nav
     document.querySelectorAll('.nav-page-btn').forEach(btn => {
-        if (btn.getAttribute('data-view') === viewName) {
-            btn.classList.add('active');
-        } else {
-            btn.classList.remove('active');
-        }
+        btn.classList.toggle('active', btn.getAttribute('data-view') === viewName);
     });
 
-    // Update active state in bottom nav
     document.querySelectorAll('.bottom-nav-item').forEach(btn => {
-        if (btn.getAttribute('data-view') === viewName) {
-            btn.classList.add('active');
-        } else {
-            btn.classList.remove('active');
-        }
+        btn.classList.toggle('active', btn.getAttribute('data-view') === viewName);
     });
 
-    // Handle view-specific initializations
     if (viewName === 'auth') {
         switchAuthMode(params.mode || 'login');
     } else if (viewName === 'dashboard') {
@@ -159,8 +229,56 @@ function navigate(viewName, params = {}) {
         renderExpensesTable();
     } else if (viewName === 'reports') {
         renderReportsChart();
+        updateNetWorthDisplay();
     } else if (viewName === 'add-expense' && !params.editMode) {
         resetExpenseForm();
+    }
+}
+
+// ==========================================
+// Advisor Hub Tab Switcher
+// ==========================================
+function switchAdvisorTab(tabKey) {
+    state.activeAdvisorTab = tabKey;
+    const tabs = ['503020', 'runway', 'wishlist', 'tools'];
+
+    tabs.forEach(k => {
+        const btn = document.getElementById(`tab-btn-${k}`);
+        const panel = document.getElementById(`panel-tab-${k}`);
+        if (btn) btn.classList.toggle('active', k === tabKey);
+        if (panel) panel.classList.toggle('d-none', k !== tabKey);
+    });
+
+    const badge = document.getElementById('dash-advisor-status-badge');
+    if (badge) {
+        if (tabKey === '503020') badge.textContent = 'Cashflow Allocation';
+        else if (tabKey === 'runway') badge.textContent = 'Emergency Runway';
+        else if (tabKey === 'wishlist') badge.textContent = 'Impulse Control';
+        else if (tabKey === 'tools') badge.textContent = 'Latte Factor & Bills';
+    }
+}
+
+// ==========================================
+// Category Metadata (Icons & Styling)
+// ==========================================
+function getCategoryMeta(category) {
+    switch (category) {
+        case 'Food':
+            return { icon: 'bi-cup-hot', class: 'cat-avatar-food' };
+        case 'Transportation':
+            return { icon: 'bi-car-front', class: 'cat-avatar-transport' };
+        case 'Entertainment':
+            return { icon: 'bi-film', class: 'cat-avatar-entertainment' };
+        case 'Shopping':
+            return { icon: 'bi-bag-check', class: 'cat-avatar-shopping' };
+        case 'Bills':
+            return { icon: 'bi-lightning-charge', class: 'cat-avatar-bills' };
+        case 'Healthcare':
+            return { icon: 'bi-heart-pulse', class: 'cat-avatar-healthcare' };
+        case 'Education':
+            return { icon: 'bi-book', class: 'cat-avatar-education' };
+        default:
+            return { icon: 'bi-tag', class: 'cat-avatar-other' };
     }
 }
 
@@ -175,7 +293,7 @@ function switchAuthMode(mode) {
     document.getElementById('tab-register').classList.toggle('active', isRegister);
 
     document.getElementById('auth-card-title').textContent = isRegister ? 'Create Account' : 'Welcome Back';
-    document.getElementById('auth-card-subtitle').textContent = isRegister ? 'Start tracking your savings today' : 'Sign in to manage your finances';
+    document.getElementById('auth-card-subtitle').textContent = isRegister ? 'Start tracking your wealth today' : 'Sign in to manage your finances';
     document.getElementById('auth-submit-btn').innerHTML = `<span class="spinner-border spinner-border-sm me-2 d-none" id="auth-spinner"></span>${isRegister ? 'Register & Start' : 'Sign In'}`;
 
     document.getElementById('auth-group-username').classList.toggle('d-none', !isRegister);
@@ -203,11 +321,12 @@ async function handleAuthSubmit(e) {
             const userCredential = await auth.createUserWithEmailAndPassword(email, password);
             const uid = userCredential.user.uid;
 
-            // Save default profile and savings goal in Firebase Realtime DB
             await db.ref(`users/${uid}/profile`).set({
                 username: username,
                 email: email,
                 monthly_income: income,
+                emergency_fund_balance: income * 2,
+                saved_by_control: 0,
                 createdAt: new Date().toISOString()
             });
 
@@ -216,6 +335,9 @@ async function handleAuthSubmit(e) {
                 target_months: 3,
                 createdAt: new Date().toISOString()
             });
+
+            await db.ref(`users/${uid}/budgets`).set(state.budgets);
+            await db.ref(`users/${uid}/net_worth`).set(state.netWorth);
 
             showToast("Registration successful! Welcome.", "success");
         } else {
@@ -275,16 +397,15 @@ function getFriendlyAuthError(err) {
 // Firebase Realtime Listeners
 // ==========================================
 function setupUserDataListeners(uid) {
-    // 1. Listen for user profile
     db.ref(`users/${uid}/profile`).on('value', snapshot => {
         const val = snapshot.val();
         if (val) {
             state.profile = { ...state.profile, ...val };
             updateUserUI();
+            if (state.activeView === 'dashboard') renderDashboard();
         }
     });
 
-    // 2. Listen for savings goal
     db.ref(`users/${uid}/goal`).on('value', snapshot => {
         const val = snapshot.val();
         if (val) {
@@ -293,23 +414,59 @@ function setupUserDataListeners(uid) {
         }
     });
 
-    // 3. Listen for expenses (realtime updates)
+    db.ref(`users/${uid}/budgets`).on('value', snapshot => {
+        const val = snapshot.val();
+        if (val) {
+            state.budgets = { ...state.budgets, ...val };
+            updateBudgetsUI();
+            if (state.activeView === 'dashboard') renderCategoryBudgets();
+        }
+    });
+
+    db.ref(`users/${uid}/subscriptions`).on('value', snapshot => {
+        const val = snapshot.val();
+        const subs = [];
+        if (val) {
+            Object.keys(val).forEach(id => subs.push({ id, ...val[id] }));
+        }
+        state.subscriptions = subs;
+        if (state.activeView === 'dashboard') renderSubscriptions();
+    });
+
+    db.ref(`users/${uid}/wishlist`).on('value', snapshot => {
+        const val = snapshot.val();
+        const items = [];
+        if (val) {
+            Object.keys(val).forEach(id => items.push({ id, ...val[id] }));
+        }
+        state.wishlist = items;
+        if (state.activeView === 'dashboard') renderWishlist();
+    });
+
+    db.ref(`users/${uid}/net_worth`).on('value', snapshot => {
+        const val = snapshot.val();
+        if (val) {
+            state.netWorth = { ...state.netWorth, ...val };
+            updateNetWorthDisplay();
+        }
+    });
+
     db.ref(`users/${uid}/expenses`).on('value', snapshot => {
         const val = snapshot.val();
         const list = [];
         if (val) {
             Object.keys(val).forEach(id => {
-                list.push({
-                    id: id,
-                    ...val[id]
-                });
+                list.push({ id, ...val[id] });
             });
         }
-        // Sort descending by date
+        const offlineQueue = JSON.parse(localStorage.getItem('myexpenses_offline_queue') || '[]');
+        offlineQueue.forEach(item => {
+            if (!list.some(e => e.id === item.id)) list.unshift(item);
+        });
+
         list.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
         state.expenses = list;
 
-        // Re-render whatever view is currently visible
         if (state.activeView === 'dashboard') renderDashboard();
         if (state.activeView === 'expenses') renderExpensesTable();
         if (state.activeView === 'reports') renderReportsChart();
@@ -325,20 +482,28 @@ function updateUserUI() {
     if (emailEl) emailEl.textContent = state.profile.email || '';
     if (dashNameEl) dashNameEl.textContent = state.profile.username || 'User';
 
-    // Settings fields
     const setUsername = document.getElementById('settings-username');
     const setIncome = document.getElementById('settings-income');
     const setGoalTarget = document.getElementById('settings-goal-target');
     const setGoalMonths = document.getElementById('settings-goal-months');
+    const setEmergency = document.getElementById('settings-emergency-fund');
 
     if (setUsername) setUsername.value = state.profile.username || '';
     if (setIncome) setIncome.value = state.profile.monthly_income || 0;
     if (setGoalTarget) setGoalTarget.value = state.goal.target_amount || 100000;
     if (setGoalMonths) setGoalMonths.value = state.goal.target_months || 3;
+    if (setEmergency) setEmergency.value = state.profile.emergency_fund_balance || 100000;
+}
+
+function updateBudgetsUI() {
+    Object.keys(state.budgets).forEach(cat => {
+        const input = document.getElementById(`budget-${cat}`);
+        if (input) input.value = state.budgets[cat];
+    });
 }
 
 // ==========================================
-// Dashboard Computations & UI
+// Dashboard Computations & Mobile Hub
 // ==========================================
 function renderDashboard() {
     const now = new Date();
@@ -348,16 +513,22 @@ function renderDashboard() {
     const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     document.getElementById('dash-current-month').textContent = `${monthNames[currentMonth]} ${currentYear}`;
 
-    // Filter current month expenses
     let monthlyExpenses = 0;
-    let unwantedMonthly = 0;
+    let monthlyNeeds = 0;
+    let monthlyWants = 0;
+    const categoryMonthTotals = {};
 
     state.expenses.forEach(exp => {
         const d = new Date(exp.date);
         if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
-            monthlyExpenses += Number(exp.amount) || 0;
+            const amt = Number(exp.amount) || 0;
+            monthlyExpenses += amt;
+            categoryMonthTotals[exp.category] = (categoryMonthTotals[exp.category] || 0) + amt;
+
             if (exp.expense_type === 'unwanted') {
-                unwantedMonthly += Number(exp.amount) || 0;
+                monthlyWants += amt;
+            } else {
+                monthlyNeeds += amt;
             }
         }
     });
@@ -366,13 +537,47 @@ function renderDashboard() {
     const savings = income - monthlyExpenses;
     const savingsRate = income > 0 ? (savings / income) * 100 : 0;
 
-    // Update Stat Cards
+    // 4 Key Stat Cards
     document.getElementById('dash-income').textContent = `₹${income.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
     document.getElementById('dash-spent').textContent = `₹${monthlyExpenses.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
     document.getElementById('dash-savings').textContent = `₹${savings.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
     document.getElementById('dash-savings-rate').textContent = `${savingsRate.toFixed(1)}%`;
 
-    // Update Savings Goal Progress
+    // 50/30/20 & Emergency Runway
+    render503020Rule(income, monthlyNeeds, monthlyWants, savings);
+    renderEmergencyRunway(monthlyNeeds);
+
+    // Spending Pace & Forecast
+    const totalDaysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+    const daysElapsed = Math.max(now.getDate(), 1);
+    const dailyPace = monthlyExpenses / daysElapsed;
+    const projectedSpend = dailyPace * totalDaysInMonth;
+    const projectedSavings = income - projectedSpend;
+
+    document.getElementById('dash-daily-pace').textContent = dailyPace.toFixed(2);
+    document.getElementById('dash-projected-spend').textContent = `₹${projectedSpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+    
+    const projSavingsEl = document.getElementById('dash-projected-savings');
+    const projStatusEl = document.getElementById('dash-projection-status');
+
+    if (projSavingsEl) {
+        projSavingsEl.textContent = `₹${projectedSavings.toLocaleString('en-IN', { maximumFractionDigits: 0 })} left`;
+    }
+
+    if (projStatusEl) {
+        if (projectedSavings >= (state.goal.target_amount / state.goal.target_months)) {
+            projStatusEl.className = 'badge bg-success fs-6 py-1 px-2';
+            projStatusEl.textContent = 'On Track';
+        } else if (projectedSavings > 0) {
+            projStatusEl.className = 'badge bg-warning text-dark fs-6 py-1 px-2';
+            projStatusEl.textContent = 'Moderate';
+        } else {
+            projStatusEl.className = 'badge bg-danger fs-6 py-1 px-2';
+            projStatusEl.textContent = 'Over Budget';
+        }
+    }
+
+    // Savings Goal
     const targetAmount = Number(state.goal.target_amount) || 100000;
     const targetMonths = Number(state.goal.target_months) || 3;
     const monthlyNeeded = targetAmount / targetMonths;
@@ -380,8 +585,8 @@ function renderDashboard() {
     document.getElementById('dash-goal-target').textContent = `₹${targetAmount.toLocaleString('en-IN')}`;
     document.getElementById('dash-goal-months').textContent = targetMonths;
 
-    const projectedSavings = savings * targetMonths;
-    const progress = targetAmount > 0 ? Math.min(Math.max((projectedSavings / targetAmount) * 100, 0), 100) : 0;
+    const projectedTotalSavings = savings * targetMonths;
+    const progress = targetAmount > 0 ? Math.min(Math.max((projectedTotalSavings / targetAmount) * 100, 0), 100) : 0;
 
     const progressBar = document.getElementById('dash-goal-bar');
     progressBar.style.width = `${progress.toFixed(1)}%`;
@@ -389,44 +594,721 @@ function renderDashboard() {
 
     const adviceEl = document.getElementById('dash-goal-advice');
     if (savings >= monthlyNeeded) {
-        adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>On track! Saving ₹${monthlyNeeded.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo needed.</span>`;
+        adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Saving ₹${monthlyNeeded.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo needed.</span>`;
     } else {
         const gap = monthlyNeeded - savings;
-        adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>Short by ₹${gap.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo to hit goal.</span>`;
+        adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>Short by ₹${gap.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo.</span>`;
     }
 
-    // Render Recent 5 Expenses Table
+    // Sub-components
+    renderCategoryBudgets(categoryMonthTotals);
+    renderSubscriptions();
+    renderWishlist();
+    renderRecentExpensesTable();
+    calculateLatteFactor();
+    switchAdvisorTab(state.activeAdvisorTab);
+}
+
+// 50/30/20 Rule UI
+function render503020Rule(income, needs, wants, savings) {
+    const base = income > 0 ? income : (needs + wants + Math.max(savings, 0)) || 1;
+
+    const needsPct = Math.min((needs / base) * 100, 100);
+    const wantsPct = Math.min((wants / base) * 100, 100);
+    const savingsPct = Math.max(((savings) / base) * 100, 0);
+
+    const barNeeds = document.getElementById('bar-503020-needs');
+    const barWants = document.getElementById('bar-503020-wants');
+    const barSavings = document.getElementById('bar-503020-savings');
+
+    if (barNeeds) {
+        barNeeds.style.width = `${needsPct.toFixed(1)}%`;
+        barNeeds.textContent = `Needs ${needsPct.toFixed(0)}%`;
+    }
+    if (barWants) {
+        barWants.style.width = `${wantsPct.toFixed(1)}%`;
+        barWants.textContent = `Wants ${wantsPct.toFixed(0)}%`;
+    }
+    if (barSavings) {
+        barSavings.style.width = `${savingsPct.toFixed(1)}%`;
+        barSavings.textContent = `Savings ${savingsPct.toFixed(0)}%`;
+    }
+
+    document.getElementById('stat-503020-needs').textContent = `₹${needs.toLocaleString('en-IN')} (${needsPct.toFixed(1)}%)`;
+    document.getElementById('stat-503020-wants').textContent = `₹${wants.toLocaleString('en-IN')} (${wantsPct.toFixed(1)}%)`;
+    document.getElementById('stat-503020-savings').textContent = `₹${Math.max(savings, 0).toLocaleString('en-IN')} (${savingsPct.toFixed(1)}%)`;
+
+    const badge = document.getElementById('dash-503020-badge');
+    const advice = document.getElementById('dash-503020-advice');
+
+    if (wantsPct > 35) {
+        if (badge) {
+            badge.className = 'badge bg-warning text-dark border small';
+            badge.textContent = 'Wants Elevated (>30%)';
+        }
+        const excess = (wants - (base * 0.3));
+        if (advice) {
+            advice.className = 'alert alert-warning py-2 mb-3 small';
+            advice.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i>Wants at ${wantsPct.toFixed(1)}% (exceeding 30% by ₹${Math.max(excess, 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}). Try trimming impulse buys.`;
+        }
+    } else if (savingsPct >= 20 && wantsPct <= 30) {
+        if (badge) {
+            badge.className = 'badge bg-success border small';
+            badge.textContent = 'Ideal Balance 🏆';
+        }
+        if (advice) {
+            advice.className = 'alert alert-success py-2 mb-3 small';
+            advice.innerHTML = `<i class="bi bi-shield-check me-1"></i>Great cashflow! You are saving ${savingsPct.toFixed(1)}% and keeping wants under control.`;
+        }
+    } else {
+        if (badge) {
+            badge.className = 'badge bg-light text-dark border small';
+            badge.textContent = 'Active Monitoring';
+        }
+        if (advice) {
+            advice.className = 'alert alert-info py-2 mb-3 small';
+            advice.innerHTML = `<i class="bi bi-info-circle me-1"></i>Needs: ${needsPct.toFixed(1)}% (≤ 50%) • Wants: ${wantsPct.toFixed(1)}% (≤ 30%) • Savings: ${savingsPct.toFixed(1)}% (≥ 20%).`;
+        }
+    }
+}
+
+// Emergency Runway Shield
+function renderEmergencyRunway(monthlyNeeds) {
+    const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
+    const baselineCost = Math.max(monthlyNeeds, 1000);
+    const runwayMonths = (emergencyFund / baselineCost);
+
+    const monthsEl = document.getElementById('dash-runway-months');
+    const needEl = document.getElementById('dash-runway-monthly-need');
+    const statusEl = document.getElementById('dash-runway-status');
+    const barEl = document.getElementById('dash-runway-bar');
+    const adviceEl = document.getElementById('dash-runway-advice');
+
+    if (monthsEl) monthsEl.textContent = runwayMonths.toFixed(1);
+    if (needEl) needEl.textContent = `₹${baselineCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo`;
+
+    const barPct = Math.min((runwayMonths / 6) * 100, 100);
+    if (barEl) barEl.style.width = `${barPct}%`;
+
+    if (runwayMonths >= 6) {
+        if (statusEl) {
+            statusEl.className = 'badge bg-success py-1 px-2';
+            statusEl.textContent = 'Fortress Shield 🟢';
+        }
+        if (barEl) barEl.className = 'progress-bar bg-success';
+        if (adviceEl) adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-shield-lock-fill me-1"></i>Optimal cushion: >6 months of living expenses secured.</span>`;
+    } else if (runwayMonths >= 3) {
+        if (statusEl) {
+            statusEl.className = 'badge bg-warning text-dark py-1 px-2';
+            statusEl.textContent = 'Good Shield 🟡';
+        }
+        if (barEl) barEl.className = 'progress-bar bg-warning';
+        if (adviceEl) adviceEl.innerHTML = `<span class="text-warning text-dark"><i class="bi bi-shield-check me-1"></i>Solid runway (3-5 mo). Target: 6 mo (₹${(baselineCost * 6).toLocaleString('en-IN', { maximumFractionDigits: 0 })}).</span>`;
+    } else {
+        if (statusEl) {
+            statusEl.className = 'badge bg-danger py-1 px-2';
+            statusEl.textContent = 'High Vulnerability 🔴';
+        }
+        if (barEl) barEl.className = 'progress-bar bg-danger';
+        if (adviceEl) adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-octagon me-1"></i>Under 3 months runway. Prioritize liquid emergency savings.</span>`;
+    }
+}
+
+function showQuickEmergencyModal() {
+    const input = document.getElementById('quick-emergency-input');
+    if (input) input.value = state.profile.emergency_fund_balance || 100000;
+    const modalEl = document.getElementById('emergencyModal');
+    if (modalEl) new bootstrap.Modal(modalEl).show();
+}
+
+async function handleQuickEmergencySave(e) {
+    e.preventDefault();
+    if (!state.user) return;
+    const val = parseFloat(document.getElementById('quick-emergency-input').value) || 0;
+
+    try {
+        await db.ref(`users/${state.user.uid}/profile/emergency_fund_balance`).set(val);
+        state.profile.emergency_fund_balance = val;
+
+        const modalEl = document.getElementById('emergencyModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+
+        renderDashboard();
+        showToast("Emergency fund updated!", "success");
+    } catch (err) {
+        showToast(err.message, "danger");
+    }
+}
+
+// 48-Hour Wishlist
+function renderWishlist() {
+    const container = document.getElementById('dash-wishlist-container');
+    const savedEl = document.getElementById('dash-wishlist-saved');
+    if (!container) return;
+
+    if (savedEl) {
+        savedEl.textContent = `₹${Number(state.profile.saved_by_control || 0).toLocaleString('en-IN')}`;
+    }
+
+    const activeItems = (state.wishlist || []).filter(item => item.status === 'cooling');
+
+    if (activeItems.length === 0) {
+        container.innerHTML = `
+            <div class="col-12 text-center text-muted py-3 small">
+                No impulse purchases paused right now. When tempted by a non-essential item, tap "Pause Buy"!
+            </div>
+        `;
+        return;
+    }
+
+    const now = Date.now();
+
+    container.innerHTML = activeItems.map(item => {
+        const addedTime = new Date(item.addedAt).getTime();
+        const diffMs = (addedTime + (48 * 60 * 60 * 1000)) - now;
+        const hoursLeft = Math.max(Math.floor(diffMs / (1000 * 60 * 60)), 0);
+        const minsLeft = Math.max(Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60)), 0);
+        const isTimerDone = diffMs <= 0;
+
+        return `
+            <div class="col-md-6">
+                <div class="p-2 border rounded shadow-sm bg-white">
+                    <div class="d-flex justify-content-between align-items-start mb-1">
+                        <div>
+                            <span class="badge bg-light text-dark border" style="font-size: 0.65rem;">${escapeHtml(item.category || 'Shopping')}</span>
+                            <div class="fw-bold small mt-1">${escapeHtml(item.name)}</div>
+                            <div class="text-primary fw-bold small">₹${Number(item.price).toLocaleString('en-IN')}</div>
+                        </div>
+                        <div class="text-end">
+                            ${isTimerDone ? 
+                                '<span class="badge bg-success" style="font-size: 0.65rem;">Ready</span>' : 
+                                `<span class="badge bg-warning text-dark" style="font-size: 0.65rem;"><i class="bi bi-hourglass-split me-1"></i>${hoursLeft}h ${minsLeft}m</span>`
+                            }
+                        </div>
+                    </div>
+                    <div class="d-flex gap-1 mt-2">
+                        <button class="btn btn-outline-success btn-sm w-50 py-0" style="font-size: 0.75rem;" onclick="skipWishlistItem('${item.id}', ${item.price})">
+                            <i class="bi bi-shield-check me-1"></i>Skip (Save)
+                        </button>
+                        <button class="btn btn-outline-primary btn-sm w-50 py-0" style="font-size: 0.75rem;" onclick="buyWishlistItem('${item.id}', ${item.price}, '${escapeHtml(item.name)}', '${item.category || 'Shopping'}')">
+                            <i class="bi bi-cart me-1"></i>Buy
+                        </button>
+                        <button class="btn btn-link text-muted btn-sm p-0 ms-1" onclick="deleteWishlistItem('${item.id}')">
+                            <i class="bi bi-trash"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function showAddWishlistModal() {
+    const modalEl = document.getElementById('wishlistModal');
+    if (modalEl) new bootstrap.Modal(modalEl).show();
+}
+
+async function handleSaveWishlist(e) {
+    e.preventDefault();
+    if (!state.user) return;
+
+    const name = document.getElementById('wishlist-name').value.trim();
+    const price = parseFloat(document.getElementById('wishlist-price').value);
+    const category = document.getElementById('wishlist-category').value;
+
+    if (!name || !price) {
+        showToast("Please enter valid details.", "warning");
+        return;
+    }
+
+    try {
+        await db.ref(`users/${state.user.uid}/wishlist`).push({
+            name,
+            price,
+            category,
+            addedAt: new Date().toISOString(),
+            status: 'cooling'
+        });
+
+        const modalEl = document.getElementById('wishlistModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+
+        document.getElementById('wishlist-name').value = '';
+        document.getElementById('wishlist-price').value = '';
+        showToast("Added to 48-Hour Cooling Wishlist!", "info");
+    } catch (err) {
+        showToast(err.message, "danger");
+    }
+}
+
+async function skipWishlistItem(id, price) {
+    if (!state.user) return;
+    try {
+        await db.ref(`users/${state.user.uid}/wishlist/${id}`).remove();
+        const newTotal = (Number(state.profile.saved_by_control) || 0) + Number(price);
+        await db.ref(`users/${state.user.uid}/profile/saved_by_control`).set(newTotal);
+        state.profile.saved_by_control = newTotal;
+        renderWishlist();
+        showToast(`🎉 You saved ₹${price.toLocaleString('en-IN')} by skipping an impulse buy!`, "success");
+    } catch (err) {
+        showToast(err.message, "danger");
+    }
+}
+
+async function buyWishlistItem(id, price, name, category) {
+    if (!state.user) return;
+    try {
+        await db.ref(`users/${state.user.uid}/wishlist/${id}`).remove();
+        quickAddExpense(price, category, 'unwanted', name);
+        showToast("Item logged as an expense.", "info");
+    } catch (err) {
+        showToast(err.message, "danger");
+    }
+}
+
+function deleteWishlistItem(id) {
+    if (!confirm("Remove this item from wishlist?")) return;
+    db.ref(`users/${state.user.uid}/wishlist/${id}`).remove()
+        .then(() => showToast("Removed.", "info"))
+        .catch(err => showToast(err.message, "danger"));
+}
+
+// "Latte Factor" Calculator
+function calculateLatteFactor() {
+    const amountInput = document.getElementById('calc-amount');
+    const freqInput = document.getElementById('calc-frequency');
+    if (!amountInput || !freqInput) return;
+
+    const amt = parseFloat(amountInput.value) || 0;
+    const freq = freqInput.value;
+
+    let monthly = 0;
+    if (freq === 'daily') {
+        monthly = amt * 30.416;
+    } else if (freq === 'weekly') {
+        monthly = amt * 4.333;
+    } else {
+        monthly = amt;
+    }
+
+    const yearly = monthly * 12;
+    const r = 0.01; // 12% annual = 1% monthly
+    const fv5 = monthly * (((Math.pow(1 + r, 60) - 1) / r) * (1 + r));
+    const fv10 = monthly * (((Math.pow(1 + r, 120) - 1) / r) * (1 + r));
+
+    document.getElementById('calc-res-monthly').textContent = `₹${monthly.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+    document.getElementById('calc-res-yearly').textContent = `₹${yearly.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+    document.getElementById('calc-res-5yr').textContent = `₹${fv5.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+    document.getElementById('calc-res-10yr').textContent = `₹${fv10.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+}
+
+function setLattePreset(amount, freq) {
+    const amountInput = document.getElementById('calc-amount');
+    const freqInput = document.getElementById('calc-frequency');
+    if (amountInput) amountInput.value = amount;
+    if (freqInput) freqInput.value = freq;
+    calculateLatteFactor();
+}
+
+// Net Worth Tracker
+function updateNetWorthDisplay() {
+    const nw = state.netWorth || {};
+    const totalAssets = (Number(nw.cash) || 0) + (Number(nw.stocks) || 0) + (Number(nw.epf) || 0) + (Number(nw.other) || 0);
+    const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
+    const netWorth = totalAssets - totalDebts;
+
+    const navPill = document.getElementById('nav-networth-val');
+    if (navPill) navPill.textContent = `₹${netWorth.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+
+    const repNW = document.getElementById('rep-networth-display');
+    const repAssets = document.getElementById('rep-assets-display');
+    const repDebts = document.getElementById('rep-liabilities-display');
+
+    if (repNW) repNW.textContent = `₹${netWorth.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+    if (repAssets) repAssets.textContent = `₹${totalAssets.toLocaleString('en-IN')}`;
+    if (repDebts) repDebts.textContent = `₹${totalDebts.toLocaleString('en-IN')}`;
+}
+
+function showNetWorthModal() {
+    const nw = state.netWorth || {};
+    document.getElementById('nw-asset-cash').value = nw.cash || '';
+    document.getElementById('nw-asset-stocks').value = nw.stocks || '';
+    document.getElementById('nw-asset-epf').value = nw.epf || '';
+    document.getElementById('nw-asset-other').value = nw.other || '';
+    document.getElementById('nw-debt-cards').value = nw.cards || '';
+    document.getElementById('nw-debt-personal').value = nw.personal || '';
+    document.getElementById('nw-debt-vehicle').value = nw.vehicle || '';
+    document.getElementById('nw-debt-home').value = nw.home || '';
+
+    const modalEl = document.getElementById('netWorthModal');
+    if (modalEl) new bootstrap.Modal(modalEl).show();
+}
+
+async function handleSaveNetWorth(e) {
+    e.preventDefault();
+    if (!state.user) return;
+
+    const updatedNW = {
+        cash: parseFloat(document.getElementById('nw-asset-cash').value) || 0,
+        stocks: parseFloat(document.getElementById('nw-asset-stocks').value) || 0,
+        epf: parseFloat(document.getElementById('nw-asset-epf').value) || 0,
+        other: parseFloat(document.getElementById('nw-asset-other').value) || 0,
+        cards: parseFloat(document.getElementById('nw-debt-cards').value) || 0,
+        personal: parseFloat(document.getElementById('nw-debt-personal').value) || 0,
+        vehicle: parseFloat(document.getElementById('nw-debt-vehicle').value) || 0,
+        home: parseFloat(document.getElementById('nw-debt-home').value) || 0,
+        updatedAt: new Date().toISOString()
+    };
+
+    try {
+        await db.ref(`users/${state.user.uid}/net_worth`).set(updatedNW);
+        state.netWorth = updatedNW;
+
+        const modalEl = document.getElementById('netWorthModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+
+        updateNetWorthDisplay();
+        showToast("Net Worth saved!", "success");
+    } catch (err) {
+        showToast(err.message, "danger");
+    }
+}
+
+// Category Budgets on Dashboard
+function renderCategoryBudgets(currentMonthTotals = {}) {
+    const container = document.getElementById('dash-category-budgets');
+    if (!container) return;
+
+    const categories = Object.keys(state.budgets);
+    if (categories.length === 0) {
+        container.innerHTML = `<div class="col-12 text-center text-muted py-2 small">No limits configured.</div>`;
+        return;
+    }
+
+    container.innerHTML = categories.map(cat => {
+        const limit = Number(state.budgets[cat]) || 0;
+        const spent = Number(currentMonthTotals[cat]) || 0;
+        const pct = limit > 0 ? Math.min((spent / limit) * 100, 100) : 0;
+        const isExceeded = spent > limit && limit > 0;
+
+        let barClass = 'bg-success';
+        if (pct > 75) barClass = 'bg-warning';
+        if (pct >= 90 || isExceeded) barClass = 'bg-danger';
+
+        return `
+            <div class="col-6 col-md-4">
+                <div class="p-2 border rounded bg-white">
+                    <div class="d-flex justify-content-between align-items-center mb-1" style="font-size: 0.75rem;">
+                        <span class="fw-semibold text-truncate">${cat}</span>
+                        <span>₹${spent.toLocaleString('en-IN')} / <span class="text-muted">₹${limit.toLocaleString('en-IN')}</span></span>
+                    </div>
+                    <div class="progress" style="height: 5px;">
+                        <div class="progress-bar ${barClass}" style="width: ${pct}%"></div>
+                    </div>
+                    ${isExceeded ? `<span class="badge bg-danger mt-1" style="font-size: 0.6rem;">+₹${(spent - limit).toLocaleString('en-IN')}</span>` : ''}
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+// Subscriptions List on Dashboard
+function renderSubscriptions() {
+    const container = document.getElementById('dash-subscriptions-list');
+    const totalEl = document.getElementById('dash-sub-total');
+    if (!container) return;
+
+    const subs = state.subscriptions || [];
+    const totalCommitment = subs.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    if (totalEl) totalEl.textContent = `₹${totalCommitment.toLocaleString('en-IN')}`;
+
+    if (subs.length === 0) {
+        container.innerHTML = `
+            <div class="col-12 text-center text-muted py-2 small">
+                No recurring subscriptions saved yet. Track Netflix, WiFi, Rent, and Gym with 1-click expense logging.
+            </div>
+        `;
+        return;
+    }
+
+    const todayDate = new Date().getDate();
+
+    container.innerHTML = subs.map(sub => {
+        const dueDay = Number(sub.due_day) || 1;
+        const daysLeft = dueDay >= todayDate ? dueDay - todayDate : (30 - todayDate + dueDay);
+
+        return `
+            <div class="col-md-6">
+                <div class="p-2 border rounded d-flex justify-content-between align-items-center bg-white">
+                    <div class="min-w-0">
+                        <div class="fw-bold small text-truncate">${escapeHtml(sub.name)}</div>
+                        <div class="text-muted" style="font-size: 0.75rem;">₹${Number(sub.amount).toLocaleString('en-IN')} • Day ${dueDay} (${daysLeft}d left)</div>
+                    </div>
+                    <div class="d-flex gap-1 flex-shrink-0 ms-2">
+                        <button class="btn btn-outline-success btn-sm py-0 px-2" style="font-size: 0.75rem;" onclick="logSubscriptionExpense('${sub.id}')">
+                            <i class="bi bi-check2"></i> Log
+                        </button>
+                        <button class="btn btn-link text-danger btn-sm p-0 ms-1" onclick="deleteSubscription('${sub.id}')">
+                            <i class="bi bi-x-lg"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function showAddSubscriptionModal() {
+    const modalEl = document.getElementById('subscriptionModal');
+    if (modalEl) new bootstrap.Modal(modalEl).show();
+}
+
+async function handleSaveSubscription(e) {
+    e.preventDefault();
+    if (!state.user) return;
+
+    const name = document.getElementById('sub-name').value.trim();
+    const amount = parseFloat(document.getElementById('sub-amount').value);
+    const dueDay = parseInt(document.getElementById('sub-due-day').value);
+    const category = document.getElementById('sub-category').value;
+
+    if (!name || !amount) {
+        showToast("Please enter valid subscription details.", "warning");
+        return;
+    }
+
+    try {
+        await db.ref(`users/${state.user.uid}/subscriptions`).push({
+            name,
+            amount,
+            due_day: dueDay,
+            category,
+            createdAt: new Date().toISOString()
+        });
+
+        const modalEl = document.getElementById('subscriptionModal');
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+
+        document.getElementById('sub-name').value = '';
+        document.getElementById('sub-amount').value = '';
+        showToast("Subscription added successfully!", "success");
+    } catch (err) {
+        showToast(err.message, "danger");
+    }
+}
+
+function logSubscriptionExpense(id) {
+    const sub = state.subscriptions.find(s => s.id === id);
+    if (!sub) return;
+
+    quickAddExpense(sub.amount, sub.category || 'Bills', 'wanted', `${sub.name} (Recurring Subscription)`);
+}
+
+function deleteSubscription(id) {
+    if (!confirm("Remove this recurring subscription?")) return;
+    db.ref(`users/${state.user.uid}/subscriptions/${id}`).remove()
+        .then(() => showToast("Subscription removed.", "info"))
+        .catch(err => showToast(err.message, "danger"));
+}
+
+// ==========================================
+// Mobile-Friendly Transaction Renderers
+// ==========================================
+function renderRecentExpensesTable() {
+    const recentListContainer = document.getElementById('dash-recent-list');
     const recentTable = document.getElementById('dash-recent-table');
     const recentList = state.expenses.slice(0, 5);
 
     if (recentList.length === 0) {
-        recentTable.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No expenses logged yet. Tap "Add Expense" to get started!</td></tr>`;
+        if (recentListContainer) {
+            recentListContainer.innerHTML = `<div class="text-center text-muted py-4 small">No expenses logged yet. Tap "Add Expense" to get started!</div>`;
+        }
+        if (recentTable) {
+            recentTable.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No expenses logged yet.</td></tr>`;
+        }
         return;
     }
 
-    recentTable.innerHTML = recentList.map(exp => `
-        <tr>
-            <td class="small">${formatDateDisplay(exp.date)}</td>
-            <td><span class="badge bg-light text-dark border">${exp.category}</span></td>
-            <td class="text-truncate" style="max-width: 150px;">${escapeHtml(exp.description || '-')}</td>
-            <td>
-                <span class="badge ${exp.expense_type === 'unwanted' ? 'bg-warning text-dark' : 'bg-success'}">
-                    ${exp.expense_type === 'unwanted' ? 'Unwanted' : 'Wanted'}
-                </span>
-            </td>
-            <td class="text-end fw-bold text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
-                ₹${Number(exp.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </td>
-            <td class="text-center">
-                <button class="btn btn-sm btn-link text-primary p-0 me-2" onclick="editExpense('${exp.id}')" title="Edit">
-                    <i class="bi bi-pencil"></i>
-                </button>
-                <button class="btn btn-sm btn-link text-danger p-0" onclick="deleteExpense('${exp.id}')" title="Delete">
-                    <i class="bi bi-trash"></i>
-                </button>
-            </td>
-        </tr>
-    `).join('');
+    // Render Touch-friendly modern cards for mobile and desktop
+    if (recentListContainer) {
+        recentListContainer.innerHTML = recentList.map(exp => {
+            const meta = getCategoryMeta(exp.category);
+            return `
+                <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom">
+                    <div class="d-flex align-items-center min-w-0">
+                        <div class="cat-avatar ${meta.class} me-2 me-md-3 flex-shrink-0">
+                            <i class="bi ${meta.icon}"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="fw-bold text-truncate small">${escapeHtml(exp.description || exp.category)}</div>
+                            <div class="text-muted text-truncate" style="font-size: 0.75rem;">
+                                ${formatDateDisplay(exp.date)} • 
+                                <span class="badge ${exp.expense_type === 'unwanted' ? 'bg-warning text-dark' : 'bg-success'}" style="font-size: 0.65rem;">${exp.expense_type}</span> • 
+                                <span>${exp.category}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-end flex-shrink-0 ms-2">
+                        <div class="fw-bold small text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
+                            ₹${Number(exp.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </div>
+                        <div class="d-flex justify-content-end gap-2 mt-1">
+                            <button class="btn btn-sm btn-link text-primary p-0" onclick="editExpense('${exp.id}')" title="Edit">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button class="btn btn-sm btn-link text-danger p-0" onclick="deleteExpense('${exp.id}')" title="Delete">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    // Fallback table placeholder
+    if (recentTable) {
+        recentTable.innerHTML = recentList.map(exp => `
+            <tr>
+                <td>${formatDateDisplay(exp.date)}</td>
+                <td>${exp.category}</td>
+                <td>${escapeHtml(exp.description || '-')}</td>
+                <td>${exp.expense_type}</td>
+                <td>₹${Number(exp.amount).toFixed(2)}</td>
+                <td><button onclick="deleteExpense('${exp.id}')">Del</button></td>
+            </tr>
+        `).join('');
+    }
+}
+
+// ==========================================
+// All Expenses Table & Filters
+// ==========================================
+function setDateRangeFilter(range, btnEl) {
+    state.filter.dateRange = range;
+    document.querySelectorAll('.date-filter-btn').forEach(btn => btn.classList.remove('active'));
+    if (btnEl) btnEl.classList.add('active');
+    renderExpensesTable();
+}
+
+function applyFilters() {
+    state.filter.category = document.getElementById('filter-category').value;
+    state.filter.type = document.getElementById('filter-type').value;
+    state.filter.search = (document.getElementById('filter-search').value || '').toLowerCase().trim();
+    renderExpensesTable();
+}
+
+function resetFilters() {
+    document.getElementById('filter-category').value = '';
+    document.getElementById('filter-type').value = '';
+    document.getElementById('filter-search').value = '';
+    state.filter = { category: '', type: '', search: '', dateRange: 'all' };
+    document.querySelectorAll('.date-filter-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.getAttribute('data-range') === 'all');
+    });
+    renderExpensesTable();
+}
+
+function renderExpensesTable() {
+    const listContainer = document.getElementById('expenses-full-list');
+    const tableBody = document.getElementById('expenses-full-table');
+    const { category, type, search, dateRange } = state.filter;
+
+    const now = new Date();
+    const todayStr = now.toISOString().split('T')[0];
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+
+    const filtered = state.expenses.filter(exp => {
+        if (category && exp.category !== category) return false;
+        if (type && exp.expense_type !== type) return false;
+        if (search) {
+            const desc = (exp.description || '').toLowerCase();
+            const cat = (exp.category || '').toLowerCase();
+            if (!desc.includes(search) && !cat.includes(search)) return false;
+        }
+
+        if (dateRange === 'today') {
+            if (exp.date !== todayStr) return false;
+        } else if (dateRange === 'week') {
+            const expDate = new Date(exp.date);
+            const diffDays = (now - expDate) / (1000 * 60 * 60 * 24);
+            if (diffDays < 0 || diffDays > 7) return false;
+        } else if (dateRange === 'month') {
+            const expDate = new Date(exp.date);
+            if (expDate.getMonth() !== currentMonth || expDate.getFullYear() !== currentYear) return false;
+        } else if (dateRange === 'last_month') {
+            const expDate = new Date(exp.date);
+            const targetMonth = currentMonth === 0 ? 11 : currentMonth - 1;
+            const targetYear = currentMonth === 0 ? currentYear - 1 : currentYear;
+            if (expDate.getMonth() !== targetMonth || expDate.getFullYear() !== targetYear) return false;
+        }
+
+        return true;
+    });
+
+    const totalAmount = filtered.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    document.getElementById('filter-count').textContent = filtered.length;
+    document.getElementById('filter-total').textContent = `₹${totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+
+    if (filtered.length === 0) {
+        if (listContainer) listContainer.innerHTML = `<div class="text-center text-muted py-4 small">No matching expenses found.</div>`;
+        if (tableBody) tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No matching expenses found.</td></tr>`;
+        return;
+    }
+
+    if (listContainer) {
+        listContainer.innerHTML = filtered.map(exp => {
+            const meta = getCategoryMeta(exp.category);
+            return `
+                <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom">
+                    <div class="d-flex align-items-center min-w-0">
+                        <div class="cat-avatar ${meta.class} me-2 me-md-3 flex-shrink-0">
+                            <i class="bi ${meta.icon}"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <div class="fw-bold text-truncate small">${escapeHtml(exp.description || exp.category)}</div>
+                            <div class="text-muted text-truncate" style="font-size: 0.75rem;">
+                                ${formatDateDisplay(exp.date)} • 
+                                <span class="badge ${exp.expense_type === 'unwanted' ? 'bg-warning text-dark' : 'bg-success'}" style="font-size: 0.65rem;">${exp.expense_type}</span> • 
+                                <span>${exp.category}</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="text-end flex-shrink-0 ms-2">
+                        <div class="fw-bold small text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
+                            ₹${Number(exp.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </div>
+                        <div class="d-flex justify-content-end gap-2 mt-1">
+                            <button class="btn btn-sm btn-link text-primary p-0" onclick="editExpense('${exp.id}')">
+                                <i class="bi bi-pencil"></i>
+                            </button>
+                            <button class="btn btn-sm btn-link text-danger p-0" onclick="deleteExpense('${exp.id}')">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    if (tableBody) {
+        tableBody.innerHTML = filtered.map(exp => `
+            <tr>
+                <td>${formatDateDisplay(exp.date)}</td>
+                <td>${exp.category}</td>
+                <td>${escapeHtml(exp.description || '-')}</td>
+                <td>${exp.expense_type}</td>
+                <td>₹${Number(exp.amount).toFixed(2)}</td>
+                <td><button onclick="deleteExpense('${exp.id}')">Del</button></td>
+            </tr>
+        `).join('');
+    }
 }
 
 // ==========================================
@@ -460,9 +1342,16 @@ function quickAddExpense(amount, category, type, description) {
         createdAt: new Date().toISOString()
     };
 
+    if (!navigator.onLine) {
+        saveExpenseOffline(newExpense);
+        return;
+    }
+
     db.ref(`users/${state.user.uid}/expenses`).push(newExpense)
         .then(() => showToast(`Added ₹${amount} for ${category}!`, 'success'))
-        .catch(err => showToast(err.message, 'danger'));
+        .catch(err => {
+            saveExpenseOffline(newExpense);
+        });
 }
 
 async function handleSaveExpense(e) {
@@ -494,6 +1383,13 @@ async function handleSaveExpense(e) {
         updatedAt: new Date().toISOString()
     };
 
+    if (!navigator.onLine) {
+        saveExpenseOffline(expenseData);
+        resetExpenseForm();
+        navigate('dashboard');
+        return;
+    }
+
     try {
         if (editId) {
             await db.ref(`users/${state.user.uid}/expenses/${editId}`).update(expenseData);
@@ -506,7 +1402,9 @@ async function handleSaveExpense(e) {
         resetExpenseForm();
         navigate('dashboard');
     } catch (err) {
-        showToast(err.message, "danger");
+        saveExpenseOffline(expenseData);
+        resetExpenseForm();
+        navigate('dashboard');
     }
 }
 
@@ -538,74 +1436,6 @@ function confirmClearAllExpenses() {
     db.ref(`users/${state.user.uid}/expenses`).remove()
         .then(() => showToast("All expenses have been cleared.", "warning"))
         .catch(err => showToast(err.message, "danger"));
-}
-
-// ==========================================
-// All Expenses Table & Filters
-// ==========================================
-function applyFilters() {
-    state.filter.category = document.getElementById('filter-category').value;
-    state.filter.type = document.getElementById('filter-type').value;
-    state.filter.search = (document.getElementById('filter-search').value || '').toLowerCase().trim();
-    renderExpensesTable();
-}
-
-function resetFilters() {
-    document.getElementById('filter-category').value = '';
-    document.getElementById('filter-type').value = '';
-    document.getElementById('filter-search').value = '';
-    state.filter = { category: '', type: '', search: '' };
-    renderExpensesTable();
-}
-
-function renderExpensesTable() {
-    const tableBody = document.getElementById('expenses-full-table');
-    const { category, type, search } = state.filter;
-
-    const filtered = state.expenses.filter(exp => {
-        if (category && exp.category !== category) return false;
-        if (type && exp.expense_type !== type) return false;
-        if (search) {
-            const desc = (exp.description || '').toLowerCase();
-            const cat = (exp.category || '').toLowerCase();
-            if (!desc.includes(search) && !cat.includes(search)) return false;
-        }
-        return true;
-    });
-
-    // Update count & total
-    const totalAmount = filtered.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-    document.getElementById('filter-count').textContent = filtered.length;
-    document.getElementById('filter-total').textContent = `₹${totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-
-    if (filtered.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No matching expenses found.</td></tr>`;
-        return;
-    }
-
-    tableBody.innerHTML = filtered.map(exp => `
-        <tr>
-            <td class="small text-nowrap">${formatDateDisplay(exp.date)}</td>
-            <td><span class="badge bg-light text-dark border">${exp.category}</span></td>
-            <td>${escapeHtml(exp.description || '-')}</td>
-            <td>
-                <span class="badge ${exp.expense_type === 'unwanted' ? 'bg-warning text-dark' : 'bg-success'}">
-                    ${exp.expense_type === 'unwanted' ? 'Unwanted' : 'Wanted'}
-                </span>
-            </td>
-            <td class="text-end fw-bold">
-                ₹${Number(exp.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
-            </td>
-            <td class="text-center">
-                <button class="btn btn-sm btn-link text-primary p-0 me-2" onclick="editExpense('${exp.id}')">
-                    <i class="bi bi-pencil"></i>
-                </button>
-                <button class="btn btn-sm btn-link text-danger p-0" onclick="deleteExpense('${exp.id}')">
-                    <i class="bi bi-trash"></i>
-                </button>
-            </td>
-        </tr>
-    `).join('');
 }
 
 // ==========================================
@@ -647,15 +1477,12 @@ function renderReportsChart(selectedType) {
 
     const unwantedPct = allTotal > 0 ? (unwantedTotal / allTotal * 100).toFixed(1) : 0;
 
-    // Update Stats row
     document.getElementById('rep-total').textContent = `₹${allTotal.toLocaleString('en-IN')}`;
     document.getElementById('rep-wanted').textContent = `₹${wantedTotal.toLocaleString('en-IN')}`;
     document.getElementById('rep-unwanted').textContent = `₹${unwantedTotal.toLocaleString('en-IN')}`;
     document.getElementById('rep-unwanted-pct').textContent = `${unwantedPct}%`;
 
-    // Render Chart based on type
     const colors = ['#007bff', '#28a745', '#ffc107', '#dc3545', '#17a2b8', '#6610f2', '#fd7e14', '#20c997'];
-
     let chartConfig;
 
     if (chartType === 'category') {
@@ -720,34 +1547,32 @@ function renderReportsChart(selectedType) {
 
     state.reportsChart = new Chart(ctx, chartConfig);
 
-    // Update Top 5 categories
     const sortedCats = Object.entries(categoryTotals)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 5);
 
     const topListEl = document.getElementById('rep-top-categories');
     if (sortedCats.length === 0) {
-        topListEl.innerHTML = `<div class="p-3 text-muted text-center">No expenses recorded yet.</div>`;
+        topListEl.innerHTML = `<div class="p-3 text-muted text-center small">No expenses recorded yet.</div>`;
     } else {
         topListEl.innerHTML = sortedCats.map(([cat, amt], idx) => `
-            <div class="list-group-item d-flex justify-content-between align-items-center">
+            <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
                 <div>
                     <span class="badge bg-primary rounded-pill me-2">${idx + 1}</span>
-                    <span class="fw-semibold">${cat}</span>
+                    <span class="fw-semibold small">${cat}</span>
                 </div>
-                <span class="fw-bold">₹${amt.toLocaleString('en-IN')}</span>
+                <span class="fw-bold small">₹${amt.toLocaleString('en-IN')}</span>
             </div>
         `).join('');
     }
 
-    // Update Savings Insights
     const adviceEl = document.getElementById('rep-savings-advice');
     const insights = [];
 
     if (unwantedTotal > 0) {
         const potentialSave = unwantedTotal * 0.5;
         insights.push(`
-            <div class="alert alert-info py-2 mb-2">
+            <div class="alert alert-info py-2 mb-2 small">
                 <i class="bi bi-lightbulb me-2"></i>
                 You could save <strong>₹${potentialSave.toLocaleString('en-IN')}</strong> by reducing your unwanted impulse purchases by 50%.
             </div>
@@ -756,14 +1581,14 @@ function renderReportsChart(selectedType) {
 
     if (unwantedPct > 25) {
         insights.push(`
-            <div class="alert alert-warning py-2 mb-2">
+            <div class="alert alert-warning py-2 mb-2 small">
                 <i class="bi bi-exclamation-triangle me-2"></i>
-                ${unwantedPct}% of your spending is on avoidable items. Try creating a 24-hour cooling off rule before buying non-essentials.
+                ${unwantedPct}% of spending is on avoidable items. Try creating a 24-hour cooling off rule before buying non-essentials.
             </div>
         `);
     } else {
         insights.push(`
-            <div class="alert alert-success py-2 mb-2">
+            <div class="alert alert-success py-2 mb-2 small">
                 <i class="bi bi-shield-check me-2"></i>
                 Disciplined spending! Only ${unwantedPct}% went toward unwanted items.
             </div>
@@ -774,20 +1599,23 @@ function renderReportsChart(selectedType) {
 }
 
 // ==========================================
-// Settings & Profile Handlers
+// Settings Handlers (Profile, Goal, Budgets)
 // ==========================================
 async function handleUpdateProfile(e) {
     e.preventDefault();
     if (!state.user) return;
     const username = document.getElementById('settings-username').value.trim();
     const income = parseFloat(document.getElementById('settings-income').value);
+    const emergency = parseFloat(document.getElementById('settings-emergency-fund').value) || 0;
 
     try {
         await db.ref(`users/${state.user.uid}/profile`).update({
             username: username,
-            monthly_income: income
+            monthly_income: income,
+            emergency_fund_balance: emergency
         });
-        showToast("Profile updated successfully!", "success");
+        state.profile.emergency_fund_balance = emergency;
+        showToast("Profile & Wealth settings updated!", "success");
     } catch (err) {
         showToast(err.message, "danger");
     }
@@ -805,6 +1633,28 @@ async function handleUpdateGoal(e) {
             target_months: months
         });
         showToast("Savings goal updated successfully!", "success");
+    } catch (err) {
+        showToast(err.message, "danger");
+    }
+}
+
+async function handleUpdateBudgets(e) {
+    e.preventDefault();
+    if (!state.user) return;
+
+    const categories = ['Food', 'Transportation', 'Entertainment', 'Shopping', 'Bills', 'Healthcare'];
+    const updated = {};
+    categories.forEach(cat => {
+        const input = document.getElementById(`budget-${cat}`);
+        if (input) {
+            updated[cat] = parseFloat(input.value) || 0;
+        }
+    });
+
+    try {
+        await db.ref(`users/${state.user.uid}/budgets`).set(updated);
+        state.budgets = updated;
+        showToast("Category budgets saved!", "success");
     } catch (err) {
         showToast(err.message, "danger");
     }
@@ -840,6 +1690,10 @@ function exportExpensesJSON() {
         exportedAt: new Date().toISOString(),
         user: state.profile,
         savingsGoal: state.goal,
+        categoryBudgets: state.budgets,
+        subscriptions: state.subscriptions,
+        netWorth: state.netWorth,
+        wishlist: state.wishlist,
         expensesCount: state.expenses.length,
         expenses: state.expenses
     };
@@ -888,14 +1742,15 @@ function escapeHtml(text) {
 // ==========================================
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
+    initNetworkListeners();
 
-    // Default expense date to today
     const dateInput = document.getElementById('expense-date');
     if (dateInput) {
         dateInput.value = new Date().toISOString().split('T')[0];
     }
 
-    // Set up Firebase Auth state listener
+    calculateLatteFactor();
+
     if (isFirebaseReady) {
         auth.onAuthStateChanged(user => {
             const unauthControls = document.getElementById('nav-unauth-controls');
@@ -914,7 +1769,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 setupUserDataListeners(user.uid);
 
-                // If currently on landing or auth view, redirect to dashboard
                 if (['landing', 'auth'].includes(state.activeView)) {
                     navigate('dashboard');
                 }

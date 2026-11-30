@@ -588,3 +588,111 @@ canvas {
         height: 220px !important;
     }
 }
+/* Append mobile-friendly enhancements to static/css/style.css */
+
+/* Navbar Mobile Fixes */
+#main-navbar {
+    min-height: 56px;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+}
+
+#main-navbar .navbar-brand {
+    font-size: 1.1rem;
+    white-space: nowrap;
+}
+
+@media (max-width: 576px) {
+    body {
+        padding-top: 64px;
+        padding-bottom: 75px;
+    }
+    
+    .container-fluid {
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+    }
+    
+    .welcome-card {
+        padding: 1rem !important;
+        border-radius: 10px;
+    }
+    
+    .stat-card {
+        padding: 0.85rem !important;
+        border-radius: 10px;
+    }
+    
+    .stat-card h5 {
+        font-size: 1.1rem !important;
+    }
+}
+
+/* Horizontal Scrollable Chips Container */
+.chips-scroll-container {
+    overflow-x: auto;
+    white-space: nowrap;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none; /* Firefox */
+}
+.chips-scroll-container::-webkit-scrollbar {
+    display: none; /* Chrome, Safari */
+}
+
+/* Category Avatar Circles */
+.cat-avatar {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.1rem;
+}
+
+.cat-avatar-food { background-color: rgba(255, 99, 71, 0.15); color: #e74c3c; }
+.cat-avatar-transport { background-color: rgba(52, 152, 219, 0.15); color: #2980b9; }
+.cat-avatar-entertainment { background-color: rgba(155, 89, 182, 0.15); color: #8e44ad; }
+.cat-avatar-shopping { background-color: rgba(233, 30, 99, 0.15); color: #d81b60; }
+.cat-avatar-bills { background-color: rgba(241, 196, 15, 0.18); color: #f39c12; }
+.cat-avatar-healthcare { background-color: rgba(46, 204, 113, 0.15); color: #27ae60; }
+.cat-avatar-education { background-color: rgba(26, 188, 156, 0.15); color: #16a085; }
+.cat-avatar-other { background-color: rgba(149, 165, 166, 0.15); color: #7f8c8d; }
+
+/* Responsive Transaction List Items */
+.tx-item {
+    transition: background-color 0.15s ease-in-out;
+}
+.tx-item:hover {
+    background-color: rgba(0, 123, 255, 0.03);
+}
+[data-bs-theme="dark"] .tx-item:hover {
+    background-color: rgba(255, 255, 255, 0.03);
+}
+
+/* Nav Scroller for Segmented Tabs */
+.nav-scroller {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+}
+.nav-scroller::-webkit-scrollbar {
+    display: none;
+}
+
+.nav-pills .nav-link {
+    border-radius: 8px;
+    transition: all 0.2s ease;
+}
+
+/* Safe area inset for modern smartphones */
+.bottom-nav {
+    padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)) !important;
+}
+
+/* Input Fields on Mobile (prevent iOS auto zoom) */
+@media (max-width: 768px) {
+    .form-control, .form-select {
+        font-size: 16px; /* Prevents iOS auto-zoom on input tap */
+    }
+}

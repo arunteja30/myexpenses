@@ -1,278 +1,133 @@
-# 💰 Smart Expense Manager
+# 💰 Smart Expense Manager (Static PWA)
 
-A modern, mobile-first expense tracking application built with Flask, featuring Progressive Web App (PWA) capabilities and comprehensive financial management tools.
+A modern, mobile-first Progressive Web App (PWA) built for individual and family expense tracking, savings management, and behavioral budgeting.
 
-## 🌟 Features
-
-### Core Functionality
-- **👥 Multi-User Support**: Admin and family member accounts
-- **💸 Expense Tracking**: Add, edit, delete expenses with categories
-- **📊 Analytics**: Beautiful charts and financial insights
-- **🎯 Savings Goals**: Set and track ₹1,00,000 quarterly goals
-- **🔍 Smart Categories**: Separate "wanted" vs "unwanted" expenses
-
-### Mobile-First Design
-- **📱 Responsive UI**: Bootstrap 5 with mobile-first approach
-- **🔄 PWA Support**: Install on home screen, offline functionality
-- **👆 Touch-Friendly**: Large buttons, swipe gestures
-- **🌓 Dark/Light Mode**: Comfortable viewing in any lighting
-- **⚡ Fast Loading**: Optimized for mobile networks
-
-### Advanced Features
-- **📈 Visual Reports**: Category breakdowns, monthly trends
-- **💡 Smart Suggestions**: AI-powered savings recommendations
-- **🏠 Admin Dashboard**: Family expense overview and management
-- **📤 Data Export**: CSV/JSON export capabilities
-- **🔒 Secure Authentication**: Password hashing and session management
-
-## 🚀 Quick Start
-
-### Prerequisites
-- Python 3.7+
-- Modern web browser (Chrome, Firefox, Safari, Edge)
-
-### Installation
-
-1. **Clone or download the project**
-   ```bash
-   cd expense-calculator
-   ```
-
-2. **Run the setup script**
-   ```bash
-   ./run.sh
-   ```
-   
-   Or manually:
-   ```bash
-   # Create virtual environment
-   python3 -m venv venv
-   source venv/bin/activate
-   
-   # Install dependencies
-   pip install -r requirements.txt
-   
-   # Start the application
-   python3 app.py
-   ```
-
-3. **Access the application**
-   - Desktop: http://localhost:5000
-   - Mobile: http://YOUR_IP_ADDRESS:5000
-
-### First Time Setup
-
-1. **Register** the first user (automatically becomes admin)
-2. **Set your monthly income** for accurate savings calculations
-3. **Add family members** through the admin panel
-4. **Start tracking expenses** immediately!
-
-## 📱 Mobile Installation
-
-### iOS (Safari)
-1. Open the app in Safari
-2. Tap the Share button
-3. Select "Add to Home Screen"
-4. Tap "Add"
-
-### Android (Chrome)
-1. Open the app in Chrome
-2. Tap the menu (three dots)
-3. Select "Add to Home screen"
-4. Tap "Add"
-
-## 🏗️ Project Structure
-
-```
-expense-calculator/
-├── app.py                 # Main Flask application
-├── requirements.txt       # Python dependencies
-├── run.sh                # Startup script
-├── templates/            # HTML templates
-│   ├── base.html         # Base template with navigation
-│   ├── dashboard.html    # Main dashboard
-│   ├── add_expense.html  # Expense entry form
-│   ├── expenses.html     # Expense listing
-│   ├── reports.html      # Analytics and charts
-│   ├── settings.html     # User preferences
-│   └── admin.html        # Admin panel
-├── static/               # Static assets
-│   ├── css/
-│   │   └── style.css     # Custom styles
-│   ├── js/
-│   │   └── app.js        # PWA and app logic
-│   ├── icons/            # PWA icons
-│   ├── manifest.json     # PWA manifest
-│   └── sw.js             # Service worker
-└── expenses.db           # SQLite database (created on first run)
-```
-
-## 💡 Usage Examples
-
-### Adding Expenses
-1. Click "Add Expense" from dashboard or bottom navigation
-2. Enter amount, select category, add description
-3. Mark as "Wanted" (necessary) or "Unwanted" (avoidable)
-4. Use quick-add buttons for common expenses
-
-### Viewing Analytics
-1. Go to "Reports" section
-2. Switch between category, monthly, and type views
-3. View top spending categories and savings insights
-
-### Setting Savings Goals
-1. Go to Settings
-2. Update your savings goal (default: ₹1,00,000 in 3 months)
-3. Monitor progress on the dashboard
-
-### Admin Functions
-1. Access Admin panel (admin users only)
-2. Add/manage family members
-3. View system-wide statistics
-4. Export data for all users
-
-## 🎨 Customization
-
-### Themes
-- The app supports automatic dark/light mode switching
-- Theme preference is saved locally
-- Respects system dark mode settings
-
-### Categories
-Default categories include:
-- Food & Dining
-- Transportation
-- Entertainment
-- Shopping
-- Bills & Utilities
-- Healthcare
-- Education
-- Other
-
-### Savings Goals
-- Customizable target amounts
-- Flexible time periods (1-12 months)
-- Automatic progress tracking
-- Smart recommendations
-
-## 🔧 Technical Details
-
-### Technology Stack
-- **Backend**: Flask 2.3+ (Python)
-- **Database**: SQLite with SQLAlchemy ORM
-- **Frontend**: Bootstrap 5, Chart.js
-- **PWA**: Service Worker, Web App Manifest
-- **Authentication**: Flask-Login with password hashing
-
-### PWA Features
-- **Offline Support**: Cache critical resources
-- **Installation**: Add to home screen on mobile
-- **Background Sync**: Sync data when connection returns
-- **Push Notifications**: (Future enhancement)
-
-### Performance
-- Mobile-first responsive design
-- Lazy loading for better performance
-- Compressed assets and optimized images
-- Fast SQLite database queries
-
-## 📊 Database Schema
-
-### Users Table
-- id, username, email, password_hash
-- is_admin, monthly_income, created_at
-
-### Expenses Table
-- id, user_id, amount, category, description
-- expense_type (wanted/unwanted), date, created_at
-
-### Savings Goals Table
-- id, user_id, target_amount, target_months
-- current_savings, created_at
-
-## 🔐 Security Features
-
-- Password hashing with Werkzeug
-- Session-based authentication
-- CSRF protection (Flask-WTF)
-- Input validation and sanitization
-- Admin-only routes protection
-
-## 🚀 Deployment
-
-### Local Development
-```bash
-./run.sh
-```
-
-### Production Deployment
-1. Set up a proper web server (nginx, Apache)
-2. Use a WSGI server (Gunicorn, uWSGI)
-3. Configure environment variables
-4. Set up SSL/TLS certificates
-5. Use a production database (PostgreSQL, MySQL)
-
-### Environment Variables
-```bash
-export SECRET_KEY="your-secret-key"
-export DATABASE_URL="your-database-url"
-export FLASK_ENV="production"
-```
-
-## 🔮 Future Enhancements
-
-### Planned Features
-- **📸 Receipt Scanning**: Camera integration for receipt capture
-- **🔔 Smart Notifications**: Spending alerts and reminders
-- **📱 Mobile App**: Native iOS/Android applications
-- **🌍 Multi-Currency**: Support for different currencies
-- **📈 Advanced Analytics**: ML-powered spending predictions
-- **🔄 Bank Integration**: Automatic transaction import
-- **👫 Expense Sharing**: Split bills and shared expenses
-
-### Contributing
-1. Fork the repository
-2. Create a feature branch
-3. Make your changes
-4. Test thoroughly
-5. Submit a pull request
-
-## 📄 License
-
-This project is open source and available under the MIT License.
-
-## 🆘 Support
-
-### Common Issues
-
-**Q: App won't start?**
-A: Ensure Python 3.7+ is installed and run `./run.sh`
-
-**Q: Can't add to home screen?**
-A: Make sure you're using a modern browser and the app is served over HTTPS in production
-
-**Q: Charts not loading?**
-A: Check your internet connection for Chart.js CDN
-
-**Q: Lost admin access?**
-A: Delete `expenses.db` and restart - first user becomes admin
-
-### Getting Help
-- Check the console for error messages
-- Ensure all dependencies are installed
-- Verify Python version compatibility
-- Test in different browsers
-
-## 🏆 Key Benefits
-
-✅ **Mobile-Optimized**: Perfect for on-the-go expense tracking  
-✅ **Family-Friendly**: Multi-user support with admin controls  
-✅ **Savings-Focused**: Built-in goal tracking and recommendations  
-✅ **Privacy-First**: All data stored locally, no external services  
-✅ **PWA-Ready**: Install like a native app on any device  
-✅ **Beautiful UI**: Modern, clean interface with dark mode  
-✅ **Fast & Responsive**: Optimized for performance on all devices  
+Deployed as a **100% Client-Side Static App** powered directly by **Firebase Realtime Database & Authentication** — requiring **zero backend server maintenance**, zero hosting costs, and no cold-start delays.
 
 ---
 
-**Start tracking your expenses smartly today! 🎯**
+## 🌟 Key Features
+
+### 🏛️ Financial Advisor & Wealth Tools
+- **50 / 30 / 20 Cashflow Health Check**: Segmented allocation bar comparing your actual spending against the certified wealth standard (50% Needs, 30% Wants, 20% Savings).
+- **48-Hour Impulse Cooling-Off Wishlist**: Pause impulse buys for 48 hours to curb avoidable spending. Track total **"Saved by Self-Control"** with 1-click decisions.
+- **Emergency Survival Runway Shield**: Live runway calculator showing how many months your family can survive on liquid savings in case of emergency.
+- **The "Latte Factor" Compounding Reality Checker**: Shows how small daily leakages (e.g. ₹150 coffee/cab) compound into ₹3.7 Lakhs in 5 years or ₹10.5 Lakhs in 10 years at 12% CAGR.
+- **Net Worth Tracker**: Snapshot your total Assets (Cash, Stocks, EPF, Gold) vs. Liabilities (Credit cards, Loans) to track overall wealth accumulation.
+
+### 🧠 Behavioral Budgeting & Insights
+- **Wanted vs. Unwanted Classification**: Separate essential living expenses from avoidable impulse buys to immediately identify where to cut back.
+- **Spending Pace & Month-End Forecast**: Real-time projection of your month-end spend based on daily run-rate.
+- **Category Monthly Budgets & Spending Caps**: Set monthly limits per category (Food, Shopping, Bills) with visual progress bars and alert badges when approaching or exceeding limits.
+- **Savings Goals Tracker**: Set quarterly financial targets (default: ₹1,00,000 in 3 months) and track monthly required savings.
+
+### 🔄 Subscriptions & Recurring Bills
+- Track recurring monthly commitments (Netflix, WiFi, Rent, Gym, Insurance).
+- Real-time countdown to due dates and 1-click "Log Expense" action.
+- Total fixed monthly commitment calculator.
+
+### 📱 Mobile-First PWA & Offline Resilience
+- **Installable PWA**: Add to Home Screen on iOS (Safari) and Android (Chrome) with standalone app experience.
+- **Offline Mode & Auto-Sync**: Log expenses even when offline. Expenses are safely queued locally and automatically synced to the cloud upon reconnecting.
+- **Live Network Status Indicator**: Real-time Online/Offline connectivity badge in the navigation bar.
+- **Dark / Light Theme**: Comfortable viewing in any lighting, saved locally.
+
+### 📊 Analytics & Data Portability
+- **Interactive Visual Reports**: Chart.js doughnut breakdowns, monthly spending trends, and wanted vs. unwanted ratios.
+- **Smart Recommendations**: Tailored savings advice based on spending patterns.
+- **Instant Data Export**: Download all your records in **CSV** (Excel-compatible) or **JSON** anytime.
+
+---
+
+## 🚀 Quick Deployment to Render.com (100% Free)
+
+Because this is a static web app, it deploys directly onto **Render Static Sites** with global CDN caching and unlimited uptime.
+
+### Step 1: Push to GitHub
+```bash
+git add .
+git commit -m "Deploy: Smart Expense Manager Static PWA"
+git push origin main
+```
+
+### Step 2: Create a Static Site on Render
+1. Go to your [Render Dashboard](https://dashboard.render.com/).
+2. Click **New +** → Select **Static Site**.
+3. Connect your repository (`myexpenses`).
+4. Configure:
+   - **Name**: `myexpenses`
+   - **Branch**: `main`
+   - **Build Command**: *(leave empty)*
+   - **Publish Directory**: `.` *(a single dot)*
+5. Click **Create Static Site**.
+
+Render will deploy your application in under 30 seconds.
+
+---
+
+## 🔒 Firebase Security & Setup (One-Time)
+
+The app connects to Firebase directly from the browser with user-isolated security rules.
+
+### 1. Enable Email/Password Auth
+1. Go to the [Firebase Console](https://console.firebase.google.com/) → Open your project (`myexpenses-6e185`).
+2. Navigate to **Build** → **Authentication** → **Sign-in method**.
+3. Click **Email/Password** → Enable it → Click **Save**.
+
+### 2. Apply Realtime Database Security Rules
+1. In Firebase Console, navigate to **Build** → **Realtime Database** → **Rules** tab.
+2. Paste the rules from `database.rules.json`:
+```json
+{
+  "rules": {
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": "auth != null && auth.uid === $uid"
+      }
+    }
+  }
+}
+```
+3. Click **Publish**. This ensures each user can strictly access only their own expenses and budgets.
+
+---
+
+## 💻 Local Development
+
+No virtual environment or Python dependencies required. Simply serve the directory with any local static server:
+
+```bash
+# Using Python
+python -m http.server 8000
+
+# Or using Node.js / npx
+npx serve .
+```
+
+Open [http://localhost:8000](http://localhost:8000) in your browser.
+
+---
+
+## 🏗️ Project Structure
+
+```text
+myexpenses/
+├── index.html            # Unified Single-Page Application (SPA) shell
+├── render.yaml           # Render.com static site configuration
+├── database.rules.json   # Firebase Realtime Database user-isolated security rules
+├── sw.js                 # Root PWA Service Worker (offline shell & cache)
+└── static/
+    ├── css/
+    │   └── style.css     # Mobile-first responsive styles + dark mode
+    ├── js/
+    │   └── app.js        # App state, Firebase Auth, Realtime DB, Charts & Budgets
+    ├── icons/            # App icons (72x72 through 512x512)
+    ├── manifest.json     # Web app manifest for mobile installation
+    └── sw.js             # Fallback service worker
+```
+
+---
+
+## 📄 License
+MIT License. Free for personal and commercial use.
