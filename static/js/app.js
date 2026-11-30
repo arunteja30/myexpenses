@@ -2418,7 +2418,7 @@ function deleteSubscription(id) {
 // ==========================================
 
 function getGeminiApiKey() {
-    return localStorage.getItem(STORAGE_KEYS.GEMINI_KEY) || '';
+    return (localStorage.getItem(STORAGE_KEYS.GEMINI_KEY) || '').trim();
 }
 
 function setGeminiApiKey(key) {
@@ -2444,12 +2444,28 @@ function toggleKeyVisibility(inputId) {
     }
 }
 
-function handleSaveGeminiKey(e) {
+async function handleSaveGeminiKey(e) {
     e.preventDefault();
     const keyInput = document.getElementById('settings-gemini-key');
     const key = keyInput ? keyInput.value.trim() : '';
+    discoveredGeminiModel = null;
     setGeminiApiKey(key);
-    showToast(key ? "Gemini API key saved! Live AI enabled." : "Key cleared. Using built-in local AI.", "success");
+    if (!key) {
+        showToast("Key cleared. Using built-in local AI.", "info");
+        return;
+    }
+    showToast("Verifying Gemini API key...", "info");
+    try {
+        const model = await discoverAvailableGeminiModel(key);
+        if (model) {
+            discoveredGeminiModel = model;
+            showToast(`Gemini Live AI connected (${model})!`, "success");
+        } else {
+            showToast("Key saved, but no Gemini model responded. Check key permissions.", "warning");
+        }
+    } catch (err) {
+        showToast(`Key saved, verification notice: ${err.message}`, "warning");
+    }
 }
 
 function handleRemoveGeminiKey() {
@@ -2592,11 +2608,34 @@ function buildFinancialContextPayload() {
     };
 }
 
+let discoveredGeminiModel = null;
+
+async function discoverAvailableGeminiModel(apiKey) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+    if (!res.ok) return null;
+    const data = await res.json().catch(() => ({}));
+    const valid = (data.models || []).filter(m =>
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent')
+    );
+    if (valid.length === 0) return null;
+    const preferred =
+        valid.find(m => m.name.includes('3.8-flash')) ||
+        valid.find(m => m.name.includes('3.') && m.name.includes('flash')) ||
+        [...valid].reverse().find(m => m.name.includes('flash')) ||
+        valid[0];
+    return preferred.name.replace(/^models\//, '');
+}
+
 async function callGeminiAPI(systemPrompt, userQuery) {
     const apiKey = getGeminiApiKey();
     if (!apiKey) throw new Error("No Gemini API key configured.");
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const defaultModels = ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'];
+    const candidateModels = discoveredGeminiModel
+        ? [discoveredGeminiModel, ...defaultModels.filter(m => m !== discoveredGeminiModel)]
+        : defaultModels;
+
     const payload = {
         contents: [
             {
@@ -2608,25 +2647,54 @@ async function callGeminiAPI(systemPrompt, userQuery) {
         ],
         generationConfig: {
             temperature: 0.3,
-            maxOutputTokens: 1000
+            maxOutputTokens: 2048
         }
     };
 
-    const res = await fetch(url, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-    });
+    const tryModel = async (model) => {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const res = await fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+        });
+        if (!res.ok) {
+            const errJson = await res.json().catch(() => ({}));
+            const err = new Error(errJson.error?.message || `API error ${res.status}`);
+            err.status = res.status;
+            throw err;
+        }
+        const data = await res.json();
+        const parts = data.candidates?.[0]?.content?.parts || [];
+        const textPart = parts.map(p => p.text || '').join('').trim();
+        if (!textPart) throw new Error(`Empty response from ${model}.`);
+        return textPart;
+    };
 
-    if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error?.message || `API error ${res.status}`);
+    let lastError = null;
+    for (const model of candidateModels) {
+        try {
+            const out = await tryModel(model);
+            discoveredGeminiModel = model;
+            return out;
+        } catch (err) {
+            lastError = err;
+            // Fail fast only on invalid key / auth errors (401/403 or explicit API key error)
+            const msgLower = (err.message || '').toLowerCase();
+            if (err.status === 401 || err.status === 403 || msgLower.includes('api key not valid')) {
+                throw err;
+            }
+        }
     }
 
-    const data = await res.json();
-    const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!candidate) throw new Error("Empty response received from Gemini.");
-    return candidate;
+    // Dynamic fallback: query /v1beta/models to find any active generateContent model on this key
+    const autoModel = await discoverAvailableGeminiModel(apiKey);
+    if (autoModel && !candidateModels.includes(autoModel)) {
+        discoveredGeminiModel = autoModel;
+        return await tryModel(autoModel);
+    }
+
+    throw lastError || new Error("No supported Gemini model responded.");
 }
 
 function formatAiResponseHtml(text) {
@@ -2912,6 +2980,7 @@ async function submitAiQuery() {
     const ctx = buildFinancialContextPayload();
     const apiKey = getGeminiApiKey();
     let aiResponseHtml = '';
+    let usedGeminiLive = false;
 
     try {
         if (apiKey && navigator.onLine) {
@@ -2930,13 +2999,15 @@ Answer the user's question directly, practically, and with exact numbers from th
 
             const aiText = await callGeminiAPI(systemPrompt, query);
             aiResponseHtml = formatAiResponseHtml(aiText);
+            usedGeminiLive = true;
         } else {
             aiResponseHtml = generateLocalAiAnswer(query, ctx);
         }
     } catch (err) {
         console.warn("Live Gemini query error, falling back to local reasoning:", err);
         const localAnswer = generateLocalAiAnswer(query, ctx);
-        aiResponseHtml = `${localAnswer}<div class="mt-2 text-muted" style="font-size: 0.72rem;"><em>Note: Generated via built-in advisor engine (Gemini API unavailable or offline).</em></div>`;
+        const errHint = err && err.message ? ` (${escapeHtml(err.message)})` : '';
+        aiResponseHtml = `${localAnswer}<div class="mt-2 text-muted" style="font-size: 0.72rem;"><em>Note: Fallback to Built-in AI${errHint}.</em></div>`;
     } finally {
         if (btn) btn.disabled = false;
 
@@ -2949,14 +3020,20 @@ Answer the user's question directly, practically, and with exact numbers from th
             const botDiv = document.createElement('div');
             botDiv.className = 'ai-msg ai-msg-bot d-flex gap-2 mb-3';
             const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const engineBadge = usedGeminiLive
+                ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.62rem;"><i class="bi bi-stars me-1"></i>Gemini Live</span>`
+                : `<span class="badge bg-body-tertiary text-muted border" style="font-size: 0.62rem;"><i class="bi bi-cpu me-1"></i>Built-in AI</span>`;
             botDiv.innerHTML = `
                 <div class="cat-avatar cat-avatar-custom flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.95rem;">
                     🤖
                 </div>
                 <div class="ai-bubble-bot p-3 border shadow-xs small" style="max-width: 85%;">
-                    <div class="d-flex justify-content-between align-items-center mb-1">
+                    <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap mb-1">
                         <span class="fw-bold text-primary" style="font-size: 0.78rem;">AI Financial Advisor</span>
-                        <span class="text-muted" style="font-size: 0.65rem;">${nowTime}</span>
+                        <div class="d-flex align-items-center gap-1">
+                            ${engineBadge}
+                            <span class="text-muted" style="font-size: 0.65rem;">${nowTime}</span>
+                        </div>
                     </div>
                     <div class="ai-bubble-content">${aiResponseHtml}</div>
                 </div>

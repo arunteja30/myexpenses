@@ -2,7 +2,7 @@
  * Service Worker for Smart Expense Manager (Static PWA)
  */
 
-const CACHE_NAME = 'expense-manager-static-v22';
+const CACHE_NAME = 'expense-manager-static-v28';
 
 const STATIC_ASSETS = [
     '../',
@@ -61,10 +61,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
-    // Bypass Firebase Realtime Database and Auth endpoints so network calls always flow through
+    // Bypass Firebase and Gemini API endpoints so network calls always flow through
     if (url.hostname.includes('firebasedatabase.app') ||
         url.hostname.includes('identitytoolkit.googleapis.com') ||
-        url.hostname.includes('securetoken.googleapis.com')) {
+        url.hostname.includes('securetoken.googleapis.com') ||
+        url.hostname.includes('generativelanguage.googleapis.com')) {
         return;
     }
 
@@ -86,7 +87,23 @@ self.addEventListener('fetch', (event) => {
         return;
     }
 
-    // For static assets, use Cache-First, fallback to Network
+    // For local app scripts/styles, use Network-First so code updates apply immediately
+    if (url.origin === self.location.origin && (url.pathname.endsWith('.js') || url.pathname.endsWith('.css'))) {
+        event.respondWith(
+            fetch(event.request)
+                .then(networkResponse => {
+                    if (networkResponse && networkResponse.status === 200) {
+                        const responseClone = networkResponse.clone();
+                        caches.open(CACHE_NAME).then(cache => cache.put(event.request, responseClone));
+                    }
+                    return networkResponse;
+                })
+                .catch(() => caches.match(event.request))
+        );
+        return;
+    }
+
+    // For other static assets (icons, CDN), use Cache-First, fallback to Network
     event.respondWith(
         caches.match(event.request).then(cachedResponse => {
             if (cachedResponse) {
