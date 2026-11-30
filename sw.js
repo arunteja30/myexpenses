@@ -1,0 +1,99 @@
+/**
+ * Service Worker for Smart Expense Manager (Static PWA)
+ */
+
+const CACHE_NAME = 'expense-manager-static-v2';
+
+const STATIC_ASSETS = [
+    './',
+    'index.html',
+    'static/css/style.css',
+    'static/js/app.js',
+    'static/manifest.json',
+    'static/icons/icon-72x72.png',
+    'static/icons/icon-96x96.png',
+    'static/icons/icon-128x128.png',
+    'static/icons/icon-144x144.png',
+    'static/icons/icon-152x152.png',
+    'static/icons/icon-192x192.png',
+    'static/icons/icon-384x384.png',
+    'static/icons/icon-512x512.png',
+    'https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css',
+    'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css',
+    'https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js',
+    'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
+    'https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js',
+    'https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js',
+    'https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js'
+];
+
+// Install: Cache critical static assets
+self.addEventListener('install', (event) => {
+    event.waitUntil(
+        caches.open(CACHE_NAME)
+            .then(cache => {
+                console.log('Caching shell assets...');
+                return cache.addAll(STATIC_ASSETS);
+            })
+            .then(() => self.skipWaiting())
+            .catch(err => console.warn('PWA Asset caching notice:', err))
+    );
+});
+
+// Activate: Clean up old caches
+self.addEventListener('activate', (event) => {
+    event.waitUntil(
+        caches.keys().then(keys => {
+            return Promise.all(
+                keys.map(key => {
+                    if (key !== CACHE_NAME) {
+                        console.log('Clearing old cache:', key);
+                        return caches.delete(key);
+                    }
+                })
+            );
+        }).then(() => self.clients.claim())
+    );
+});
+
+// Fetch: Strategy depending on request type
+self.addEventListener('fetch', (event) => {
+    const url = new URL(event.request.url);
+
+    // Bypass Firebase Realtime Database and Auth endpoints so network calls always flow through
+    if (url.hostname.includes('firebasedatabase.app') || 
+        url.hostname.includes('identitytoolkit.googleapis.com') ||
+        url.hostname.includes('securetoken.googleapis.com')) {
+        return;
+    }
+
+    // Skip non-GET requests
+    if (event.request.method !== 'GET') return;
+
+    // For HTML navigation requests, use Network-First, fallback to cached index.html
+    if (event.request.mode === 'navigate') {
+        event.respondWith(
+            fetch(event.request)
+                .catch(() => caches.match('index.html'))
+        );
+        return;
+    }
+
+    // For static assets, use Cache-First, fallback to Network
+    event.respondWith(
+        caches.match(event.request).then(cachedResponse => {
+            if (cachedResponse) {
+                return cachedResponse;
+            }
+            return fetch(event.request).then(networkResponse => {
+                if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+                    const responseClone = networkResponse.clone();
+                    caches.open(CACHE_NAME).then(cache => {
+                        cache.put(event.request, responseClone);
+                    });
+                }
+                return networkResponse;
+            });
+        })
+    );
+});

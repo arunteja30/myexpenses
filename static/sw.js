@@ -1,191 +1,99 @@
-const CACHE_NAME = 'expense-manager-v1';
-const urlsToCache = [
-    '/',
-    '/static/css/style.css',
-    '/static/js/app.js',
-    '/static/manifest.json',
-    '/dashboard',
-    '/add_expense',
-    '/expenses',
-    '/reports',
-    '/settings',
+/**
+ * Service Worker for Smart Expense Manager (Static PWA)
+ */
+
+const CACHE_NAME = 'expense-manager-static-v2';
+
+const STATIC_ASSETS = [
+    './',
+    'index.html',
+    'static/css/style.css',
+    'static/js/app.js',
+    'static/manifest.json',
+    'static/icons/icon-72x72.png',
+    'static/icons/icon-96x96.png',
+    'static/icons/icon-128x128.png',
+    'static/icons/icon-144x144.png',
+    'static/icons/icon-152x152.png',
+    'static/icons/icon-192x192.png',
+    'static/icons/icon-384x384.png',
+    'static/icons/icon-512x512.png',
     'https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css',
-    'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.7.2/font/bootstrap-icons.css',
+    'https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css',
     'https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js',
-    'https://cdn.jsdelivr.net/npm/chart.js'
+    'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js',
+    'https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js',
+    'https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js',
+    'https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js'
 ];
 
-// Install event - cache resources
-self.addEventListener('install', function(event) {
-    console.log('Service Worker installing...');
+// Install: Cache critical static assets
+self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(CACHE_NAME)
-            .then(function(cache) {
-                console.log('Opened cache');
-                return cache.addAll(urlsToCache);
+            .then(cache => {
+                console.log('Caching shell assets...');
+                return cache.addAll(STATIC_ASSETS);
             })
-            .catch(function(error) {
-                console.log('Error caching resources:', error);
-            })
+            .then(() => self.skipWaiting())
+            .catch(err => console.warn('PWA Asset caching notice:', err))
     );
 });
 
-// Activate event - clean up old caches
-self.addEventListener('activate', function(event) {
-    console.log('Service Worker activating...');
+// Activate: Clean up old caches
+self.addEventListener('activate', (event) => {
     event.waitUntil(
-        caches.keys().then(function(cacheNames) {
+        caches.keys().then(keys => {
             return Promise.all(
-                cacheNames.map(function(cacheName) {
-                    if (cacheName !== CACHE_NAME) {
-                        console.log('Deleting old cache:', cacheName);
-                        return caches.delete(cacheName);
+                keys.map(key => {
+                    if (key !== CACHE_NAME) {
+                        console.log('Clearing old cache:', key);
+                        return caches.delete(key);
                     }
                 })
             );
+        }).then(() => self.clients.claim())
+    );
+});
+
+// Fetch: Strategy depending on request type
+self.addEventListener('fetch', (event) => {
+    const url = new URL(event.request.url);
+
+    // Bypass Firebase Realtime Database and Auth endpoints so network calls always flow through
+    if (url.hostname.includes('firebasedatabase.app') || 
+        url.hostname.includes('identitytoolkit.googleapis.com') ||
+        url.hostname.includes('securetoken.googleapis.com')) {
+        return;
+    }
+
+    // Skip non-GET requests
+    if (event.request.method !== 'GET') return;
+
+    // For HTML navigation requests, use Network-First, fallback to cached index.html
+    if (event.request.mode === 'navigate') {
+        event.respondWith(
+            fetch(event.request)
+                .catch(() => caches.match('index.html'))
+        );
+        return;
+    }
+
+    // For static assets, use Cache-First, fallback to Network
+    event.respondWith(
+        caches.match(event.request).then(cachedResponse => {
+            if (cachedResponse) {
+                return cachedResponse;
+            }
+            return fetch(event.request).then(networkResponse => {
+                if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+                    const responseClone = networkResponse.clone();
+                    caches.open(CACHE_NAME).then(cache => {
+                        cache.put(event.request, responseClone);
+                    });
+                }
+                return networkResponse;
+            });
         })
     );
 });
-
-// Fetch event - serve from cache, fallback to network
-self.addEventListener('fetch', function(event) {
-    // Skip non-GET requests
-    if (event.request.method !== 'GET') {
-        return;
-    }
-    
-    // Skip requests to external domains (except CDN resources)
-    const url = new URL(event.request.url);
-    if (url.origin !== location.origin && 
-        !url.hostname.includes('cdn.jsdelivr.net') && 
-        !url.hostname.includes('fonts.googleapis.com') &&
-        !url.hostname.includes('fonts.gstatic.com')) {
-        return;
-    }
-
-    event.respondWith(
-        caches.match(event.request)
-            .then(function(response) {
-                // Return cached version if available
-                if (response) {
-                    console.log('Serving from cache:', event.request.url);
-                    return response;
-                }
-                
-                // Clone the request because it's a one-time use stream
-                const fetchRequest = event.request.clone();
-                
-                return fetch(fetchRequest)
-                    .then(function(response) {
-                        // Check if valid response
-                        if (!response || response.status !== 200 || response.type !== 'basic') {
-                            return response;
-                        }
-                        
-                        // Clone the response because it's a one-time use stream
-                        const responseToCache = response.clone();
-                        
-                        // Cache the fetched response
-                        caches.open(CACHE_NAME)
-                            .then(function(cache) {
-                                cache.put(event.request, responseToCache);
-                            });
-                        
-                        return response;
-                    })
-                    .catch(function(error) {
-                        console.log('Fetch failed, serving offline page:', error);
-                        
-                        // Return a basic offline page for navigation requests
-                        if (event.request.destination === 'document') {
-                            return caches.match('/');
-                        }
-                        
-                        // For other requests, you might want to return a default response
-                        return new Response('Offline', {
-                            status: 200,
-                            statusText: 'Offline',
-                            headers: new Headers({
-                                'Content-Type': 'text/plain'
-                            })
-                        });
-                    });
-            })
-    );
-});
-
-// Background sync for offline form submissions
-self.addEventListener('sync', function(event) {
-    if (event.tag === 'expense-sync') {
-        event.waitUntil(syncExpenses());
-    }
-});
-
-function syncExpenses() {
-    // Get pending expenses from IndexedDB and sync them
-    return new Promise((resolve, reject) => {
-        // This would be implemented with IndexedDB to store offline expenses
-        // For now, just resolve
-        console.log('Syncing offline expenses...');
-        resolve();
-    });
-}
-
-// Push notifications (future enhancement)
-self.addEventListener('push', function(event) {
-    const options = {
-        body: event.data ? event.data.text() : 'You have a new notification!',
-        icon: '/static/icons/icon-192x192.png',
-        badge: '/static/icons/icon-96x96.png',
-        vibrate: [200, 100, 200],
-        tag: 'expense-notification',
-        actions: [
-            {
-                action: 'view',
-                title: 'View',
-                icon: '/static/icons/icon-96x96.png'
-            },
-            {
-                action: 'dismiss',
-                title: 'Dismiss',
-                icon: '/static/icons/icon-96x96.png'
-            }
-        ]
-    };
-    
-    event.waitUntil(
-        self.registration.showNotification('Expense Manager', options)
-    );
-});
-
-// Handle notification clicks
-self.addEventListener('notificationclick', function(event) {
-    event.notification.close();
-    
-    if (event.action === 'view') {
-        event.waitUntil(
-            clients.openWindow('/dashboard')
-        );
-    }
-    // Dismiss action does nothing (just closes notification)
-});
-
-// Handle message events from the main thread
-self.addEventListener('message', function(event) {
-    if (event.data && event.data.type === 'SKIP_WAITING') {
-        self.skipWaiting();
-    }
-});
-
-// Periodic background sync (future enhancement)
-self.addEventListener('periodicsync', function(event) {
-    if (event.tag === 'expense-backup') {
-        event.waitUntil(backupExpenses());
-    }
-});
-
-function backupExpenses() {
-    // Implement expense backup logic
-    console.log('Backing up expenses...');
-    return Promise.resolve();
-}
