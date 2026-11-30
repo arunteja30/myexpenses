@@ -35,33 +35,16 @@ const state = {
     profile: {
         username: "Guest",
         email: "",
-        monthly_income: 50000,
-        emergency_fund_balance: 100000,
         monthly_income: 0,
         emergency_fund_balance: 0,
         saved_by_control: 0
     },
     goal: {
-        target_amount: 100000,
-        target_months: 3
         target_amount: 0,
         target_months: 1
     },
-    budgets: {
-        Food: 10000,
-        Transportation: 4000,
-        Entertainment: 3000,
-        Shopping: 5000,
-        Bills: 6000,
-        Healthcare: 2000
-    },
     budgets: {},
     netWorth: {
-        cash: 50000,
-        stocks: 100000,
-        epf: 80000,
-        other: 20000,
-        cards: 5000,
         cash: 0,
         stocks: 0,
         epf: 0,
@@ -76,7 +59,7 @@ const state = {
     expenses: [],
     activeView: "landing",
     authMode: "login",
-    activeAdvisorTab: "503020",
+    activeAdvisorTab: "ai",
     reportsChart: null,
     filter: {
         category: "",
@@ -120,7 +103,8 @@ const STORAGE_KEYS = {
     SUBSCRIPTIONS: 'myexpenses_data_subscriptions',
     WISHLIST: 'myexpenses_data_wishlist',
     NET_WORTH: 'myexpenses_data_networth',
-    GUEST_USER: 'myexpenses_guest_user'
+    GUEST_USER: 'myexpenses_guest_user',
+    GEMINI_KEY: 'myexpenses_gemini_key'
 };
 
 function getOrCreateGuestUser() {
@@ -284,7 +268,6 @@ async function syncLocalDataToCloud(uid) {
             await db.ref(`users/${uid}/profile`).update({
                 username: state.profile.username || 'User',
                 monthly_income: Number(state.profile.monthly_income) || 0,
-                emergency_fund_balance: Number(state.profile.emergency_fund_balance) || 100000,
                 emergency_fund_balance: Number(state.profile.emergency_fund_balance) || 0,
                 saved_by_control: Number(state.profile.saved_by_control) || 0
             });
@@ -293,8 +276,6 @@ async function syncLocalDataToCloud(uid) {
         // Sync goal
         if (state.goal) {
             await db.ref(`users/${uid}/goal`).update({
-                target_amount: Number(state.goal.target_amount) || 100000,
-                target_months: Number(state.goal.target_months) || 3
                 target_amount: Number(state.goal.target_amount) || 0,
                 target_months: Number(state.goal.target_months) || 1
             });
@@ -434,8 +415,10 @@ function showToast(message, type = 'primary') {
 
     toastEl.className = `toast align-items-center text-white bg-${type} border-0 shadow`;
     toastMsg.textContent = message;
-    const toast = new bootstrap.Toast(toastEl, { delay: 3500 });
-    toast.show();
+    if (typeof bootstrap !== 'undefined' && bootstrap.Toast) {
+        const toast = new bootstrap.Toast(toastEl, { delay: 3500 });
+        toast.show();
+    }
 }
 
 // ==========================================
@@ -482,6 +465,10 @@ function navigate(viewName, params = {}) {
         updateNetWorthDisplay();
     } else if (viewName === 'add-expense' && !params.editMode) {
         resetExpenseForm();
+    } else if (viewName === 'settings') {
+        updateUserUI();
+        updateBudgetsUI();
+        initGeminiSettingsUI();
     }
 }
 
@@ -490,7 +477,7 @@ function navigate(viewName, params = {}) {
 // ==========================================
 function switchAdvisorTab(tabKey) {
     state.activeAdvisorTab = tabKey;
-    const tabs = ['503020', 'runway', 'wishlist', 'health', 'tools'];
+    const tabs = ['ai', '503020', 'runway', 'wishlist', 'health', 'tools'];
 
     tabs.forEach(k => {
         const btn = document.getElementById(`tab-btn-${k}`);
@@ -501,11 +488,16 @@ function switchAdvisorTab(tabKey) {
 
     const badge = document.getElementById('dash-advisor-status-badge');
     if (badge) {
-        if (tabKey === '503020') badge.textContent = 'Cashflow Allocation';
+        if (tabKey === 'ai') badge.textContent = 'Smart AI Insights & Advice';
+        else if (tabKey === '503020') badge.textContent = 'Cashflow Allocation';
         else if (tabKey === 'runway') badge.textContent = 'Emergency Runway';
         else if (tabKey === 'wishlist') badge.textContent = 'Impulse Control';
         else if (tabKey === 'health') badge.textContent = 'Health Audit & Controls';
         else if (tabKey === 'tools') badge.textContent = 'Latte Factor & Bills';
+    }
+
+    if (tabKey === 'ai') {
+        renderAiStatusBanner();
     }
 }
 
@@ -566,7 +558,6 @@ async function handleAuthSubmit(e) {
     let email = document.getElementById('auth-email').value.trim();
     const password = document.getElementById('auth-password').value;
     const username = document.getElementById('auth-username').value.trim() || 'User';
-    const income = parseFloat(document.getElementById('auth-income').value) || 50000;
     const income = parseFloat(document.getElementById('auth-income').value) || 0;
 
     const spinner = document.getElementById('auth-spinner');
@@ -603,8 +594,6 @@ async function handleAuthSubmit(e) {
             });
 
             await db.ref(`users/${uid}/goal`).set({
-                target_amount: 100000,
-                target_months: 3,
                 target_amount: state.goal.target_amount || 0,
                 target_months: state.goal.target_months || 1,
                 createdAt: new Date().toISOString()
@@ -861,10 +850,8 @@ function renderDashboard() {
             const projectedSavings = income - projectedSpend;
 
             // Remaining safe spend calculation
-            const totalMonthlyBudget = Number(state.profile.monthly_budget) || (income > 0 ? income : 50000);
             const totalMonthlyBudget = Number(state.profile.monthly_budget) || (income > 0 ? income : 0);
             const remainingBudget = Math.max(0, totalMonthlyBudget - monthlyExpenses);
-            const safeDailySpend = daysRemaining > 0 ? (remainingBudget / daysRemaining) : 0;
             const safeDailySpend = (totalMonthlyBudget > 0 && daysRemaining > 0) ? (remainingBudget / daysRemaining) : 0;
 
             document.getElementById('dash-daily-pace').textContent = dailyPace.toFixed(2);
@@ -882,93 +869,81 @@ function renderDashboard() {
             }
 
             if (projStatusEl) {
-                if (monthlyExpenses > totalMonthlyBudget) {
-                    if (totalMonthlyBudget <= 0) {
-                        projStatusEl.className = 'badge bg-light text-muted fs-6 py-1 px-2 mb-1 border';
-                        projStatusEl.textContent = 'Set Monthly Income';
-                        if (safeDailyEl) {
-                            safeDailyEl.className = 'text-muted fw-bold fs-6';
-                            safeDailyEl.textContent = '₹0.00';
-                        }
-                    } else if (monthlyExpenses > totalMonthlyBudget) {
-                        projStatusEl.className = 'badge bg-danger fs-6 py-1 px-2 mb-1';
-                        projStatusEl.textContent = 'Exhausted';
-                        if (safeDailyEl) {
-                            safeDailyEl.className = 'text-danger fw-bold fs-6';
-                            safeDailyEl.textContent = '₹0.00';
-                        }
-                    } else if (dailyPace > (totalMonthlyBudget / totalDaysInMonth) * 1.15) {
-                        projStatusEl.className = 'badge bg-warning text-dark fs-6 py-1 px-2 mb-1';
-                        projStatusEl.textContent = 'Throttle Pace';
-                        if (safeDailyEl) {
-                            safeDailyEl.className = 'text-warning fw-bold fs-6';
-                            safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-                        }
-                    } else {
-                        projStatusEl.className = 'badge bg-success fs-6 py-1 px-2 mb-1';
-                        projStatusEl.textContent = 'Safe Velocity';
-                        if (safeDailyEl) {
-                            safeDailyEl.className = 'text-success fw-bold fs-6';
-                            safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-                        }
+                if (totalMonthlyBudget <= 0) {
+                    projStatusEl.className = 'badge bg-light text-muted fs-6 py-1 px-2 mb-1 border';
+                    projStatusEl.textContent = 'Set Monthly Income';
+                    if (safeDailyEl) {
+                        safeDailyEl.className = 'text-muted fw-bold fs-6';
+                        safeDailyEl.textContent = '₹0.00';
+                    }
+                } else if (monthlyExpenses > totalMonthlyBudget) {
+                    projStatusEl.className = 'badge bg-danger fs-6 py-1 px-2 mb-1';
+                    projStatusEl.textContent = 'Exhausted';
+                    if (safeDailyEl) {
+                        safeDailyEl.className = 'text-danger fw-bold fs-6';
+                        safeDailyEl.textContent = '₹0.00';
+                    }
+                } else if (dailyPace > (totalMonthlyBudget / totalDaysInMonth) * 1.15) {
+                    projStatusEl.className = 'badge bg-warning text-dark fs-6 py-1 px-2 mb-1';
+                    projStatusEl.textContent = 'Throttle Pace';
+                    if (safeDailyEl) {
+                        safeDailyEl.className = 'text-warning fw-bold fs-6';
+                        safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+                    }
+                } else {
+                    projStatusEl.className = 'badge bg-success fs-6 py-1 px-2 mb-1';
+                    projStatusEl.textContent = 'Safe Velocity';
+                    if (safeDailyEl) {
+                        safeDailyEl.className = 'text-success fw-bold fs-6';
+                        safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
                     }
                 }
+            }
 
-                // Savings Goal
-                const targetAmount = Number(state.goal.target_amount) || 100000;
-                const targetMonths = Number(state.goal.target_months) || 3;
-                const monthlyNeeded = targetAmount / targetMonths;
-                const targetAmount = Number(state.goal.target_amount) || 0;
-                const targetMonths = Number(state.goal.target_months) || 1;
+    // Savings Goal
+    const targetAmount = Number(state.goal.target_amount) || 0;
+    const targetMonths = Number(state.goal.target_months) || 1;
 
-                document.getElementById('dash-goal-target').textContent = `₹${targetAmount.toLocaleString('en-IN')}`;
-                document.getElementById('dash-goal-months').textContent = targetMonths;
-                document.getElementById('dash-goal-target').textContent = targetAmount > 0 ? `₹${targetAmount.toLocaleString('en-IN')}` : '₹0';
-                document.getElementById('dash-goal-months').textContent = targetAmount > 0 ? targetMonths : '0';
+    document.getElementById('dash-goal-target').textContent = targetAmount > 0 ? `₹${targetAmount.toLocaleString('en-IN')}` : '₹0';
+    document.getElementById('dash-goal-months').textContent = targetAmount > 0 ? targetMonths : '0';
 
-                const projectedTotalSavings = savings * targetMonths;
-                const progress = targetAmount > 0 ? Math.min(Math.max((projectedTotalSavings / targetAmount) * 100, 0), 100) : 0;
+    const progressBar = document.getElementById('dash-goal-bar');
+    const percentEl = document.getElementById('dash-goal-percent');
+    const adviceEl = document.getElementById('dash-goal-advice');
 
-                const progressBar = document.getElementById('dash-goal-bar');
-                progressBar.style.width = `${progress.toFixed(1)}%`;
-                document.getElementById('dash-goal-percent').textContent = `${progress.toFixed(1)}%`;
-                const percentEl = document.getElementById('dash-goal-percent');
-                const adviceEl = document.getElementById('dash-goal-advice');
+    if (targetAmount > 0) {
+        const monthlyNeeded = targetAmount / targetMonths;
+        const projectedTotalSavings = savings * targetMonths;
+        const progress = Math.min(Math.max((projectedTotalSavings / targetAmount) * 100, 0), 100);
 
-                const adviceEl = document.getElementById('dash-goal-advice');
-                if (savings >= monthlyNeeded) {
-                    adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Saving ₹${monthlyNeeded.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo needed.</span>`;
-                    if (targetAmount > 0) {
-                        const monthlyNeeded = targetAmount / targetMonths;
-                        const projectedTotalSavings = savings * targetMonths;
-                        const progress = Math.min(Math.max((projectedTotalSavings / targetAmount) * 100, 0), 100);
+        if (progressBar) progressBar.style.width = `${progress.toFixed(1)}%`;
+        if (percentEl) percentEl.textContent = `${progress.toFixed(1)}%`;
 
-                        if (progressBar) progressBar.style.width = `${progress.toFixed(1)}%`;
-                        if (percentEl) percentEl.textContent = `${progress.toFixed(1)}%`;
+        if (savings >= monthlyNeeded) {
+            if (adviceEl) adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Saving ₹${monthlyNeeded.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo needed.</span>`;
+        } else {
+            const gap = monthlyNeeded - savings;
+            if (adviceEl) adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>Short by ₹${gap.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo.</span>`;
+        }
+    } else {
+        if (progressBar) progressBar.style.width = `0%`;
+        if (percentEl) percentEl.textContent = `0%`;
+        if (adviceEl) adviceEl.innerHTML = `<span class="text-muted"><a href="#" onclick="navigate('settings'); return false;">Set a goal</a> in Settings.</span>`;
+    }
 
-                        if (savings >= monthlyNeeded) {
-                            if (adviceEl) adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Saving ₹${monthlyNeeded.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo needed.</span>`;
-                        } else {
-                            const gap = monthlyNeeded - savings;
-                            if (adviceEl) adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>Short by ₹${gap.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo.</span>`;
-                        }
-                    } else {
-                        const gap = monthlyNeeded - savings;
-                        adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>Short by ₹${gap.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo.</span>`;
-                        if (progressBar) progressBar.style.width = `0%`;
-                        if (percentEl) percentEl.textContent = `0%`;
-                        if (adviceEl) adviceEl.innerHTML = `<span class="text-muted"><a href="#" onclick="navigate('settings'); return false;">Set a goal</a> in Settings.</span>`;
-                    }
-
-                    // Sub-components
-                    renderCategoryBudgets(categoryMonthTotals);
-                    renderSubscriptions();
-                    renderWishlist();
-                    renderRecentExpensesTable();
-                    calculateLatteFactor();
-                    renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend);
-                    switchAdvisorTab(state.activeAdvisorTab);
-                }
+    // Sub-components
+    renderCategoryBudgets(categoryMonthTotals);
+    renderSubscriptions();
+    renderWishlist();
+    renderRecentExpensesTable();
+    calculateLatteFactor();
+    renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend);
+    if (state.activeAdvisorTab === 'ai') {
+        renderAiStatusBanner();
+        generateLocalAiSpendingAudit(buildFinancialContextPayload());
+    }
+    switchAdvisorTab(state.activeAdvisorTab);
+}
 
                 // 50/30/20 Rule UI
                 function render503020Rule(income, needs, wants, savings) {
@@ -1023,9 +998,6 @@ function renderDashboard() {
                     document.getElementById('stat-503020-wants').textContent = `₹${wants.toLocaleString('en-IN')} (${wantsPct.toFixed(1)}%)`;
                     document.getElementById('stat-503020-savings').textContent = `₹${Math.max(savings, 0).toLocaleString('en-IN')} (${savingsPct.toFixed(1)}%)`;
 
-                    const badge = document.getElementById('dash-503020-badge');
-                    const advice = document.getElementById('dash-503020-advice');
-
                     if (wantsPct > 35) {
                         if (badge) {
                             badge.className = 'badge bg-warning text-dark border small';
@@ -1060,8 +1032,6 @@ function renderDashboard() {
                 // Emergency Runway Shield
                 function renderEmergencyRunway(monthlyNeeds) {
                     const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
-                    const baselineCost = Math.max(monthlyNeeds, 1000);
-                    const runwayMonths = (emergencyFund / baselineCost);
                     const baselineCost = monthlyNeeds > 0 ? monthlyNeeds : (Number(state.profile.monthly_income) * 0.5) || 0;
                     const runwayMonths = baselineCost > 0 ? (emergencyFund / baselineCost) : 0;
 
@@ -1072,43 +1042,41 @@ function renderDashboard() {
                     const adviceEl = document.getElementById('dash-runway-advice');
 
                     if (monthsEl) monthsEl.textContent = runwayMonths.toFixed(1);
-                    if (needEl) needEl.textContent = `₹${baselineCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo`;
                     if (needEl) needEl.textContent = baselineCost > 0 ? `₹${baselineCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo` : '₹0/mo';
 
                     const barPct = Math.min((runwayMonths / 6) * 100, 100);
                     if (barEl) barEl.style.width = `${barPct}%`;
 
-                    if (runwayMonths >= 6) {
-                        if (emergencyFund <= 0 && baselineCost <= 0) {
-                            if (statusEl) {
-                                statusEl.className = 'badge bg-light text-muted border py-1 px-2';
-                                statusEl.textContent = 'Not Configured';
-                            }
-                            if (barEl) barEl.className = 'progress-bar bg-secondary';
-                            if (adviceEl) adviceEl.innerHTML = `<span class="text-muted"><i class="bi bi-info-circle me-1"></i>Record your liquid emergency fund in Settings or tap "Update Fund".</span>`;
-                        } else if (runwayMonths >= 6) {
-                            if (statusEl) {
-                                statusEl.className = 'badge bg-success py-1 px-2';
-                                statusEl.textContent = 'Fortress Shield 🟢';
-                            }
-                            if (barEl) barEl.className = 'progress-bar bg-success';
-                            if (adviceEl) adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-shield-lock-fill me-1"></i>Optimal cushion: >6 months of living expenses secured.</span>`;
-                        } else if (runwayMonths >= 3) {
-                            if (statusEl) {
-                                statusEl.className = 'badge bg-warning text-dark py-1 px-2';
-                                statusEl.textContent = 'Good Shield 🟡';
-                            }
-                            if (barEl) barEl.className = 'progress-bar bg-warning';
-                            if (adviceEl) adviceEl.innerHTML = `<span class="text-warning text-dark"><i class="bi bi-shield-check me-1"></i>Solid runway (3-5 mo). Target: 6 mo (₹${(baselineCost * 6).toLocaleString('en-IN', { maximumFractionDigits: 0 })}).</span>`;
-                        } else {
-                            if (statusEl) {
-                                statusEl.className = 'badge bg-danger py-1 px-2';
-                                statusEl.textContent = 'High Vulnerability 🔴';
-                            }
-                            if (barEl) barEl.className = 'progress-bar bg-danger';
-                            if (adviceEl) adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-octagon me-1"></i>Under 3 months runway. Prioritize liquid emergency savings.</span>`;
+                    if (emergencyFund <= 0 && baselineCost <= 0) {
+                        if (statusEl) {
+                            statusEl.className = 'badge bg-light text-muted border py-1 px-2';
+                            statusEl.textContent = 'Not Configured';
                         }
+                        if (barEl) barEl.className = 'progress-bar bg-secondary';
+                        if (adviceEl) adviceEl.innerHTML = `<span class="text-muted"><i class="bi bi-info-circle me-1"></i>Record your liquid emergency fund in Settings or tap "Update Fund".</span>`;
+                    } else if (runwayMonths >= 6) {
+                        if (statusEl) {
+                            statusEl.className = 'badge bg-success py-1 px-2';
+                            statusEl.textContent = 'Fortress Shield 🟢';
+                        }
+                        if (barEl) barEl.className = 'progress-bar bg-success';
+                        if (adviceEl) adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-shield-lock-fill me-1"></i>Optimal cushion: >6 months of living expenses secured.</span>`;
+                    } else if (runwayMonths >= 3) {
+                        if (statusEl) {
+                            statusEl.className = 'badge bg-warning text-dark py-1 px-2';
+                            statusEl.textContent = 'Good Shield 🟡';
+                        }
+                        if (barEl) barEl.className = 'progress-bar bg-warning';
+                        if (adviceEl) adviceEl.innerHTML = `<span class="text-warning text-dark"><i class="bi bi-shield-check me-1"></i>Solid runway (3-5 mo). Target: 6 mo (₹${(baselineCost * 6).toLocaleString('en-IN', { maximumFractionDigits: 0 })}).</span>`;
+                    } else {
+                        if (statusEl) {
+                            statusEl.className = 'badge bg-danger py-1 px-2';
+                            statusEl.textContent = 'High Vulnerability 🔴';
+                        }
+                        if (barEl) barEl.className = 'progress-bar bg-danger';
+                        if (adviceEl) adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-octagon me-1"></i>Under 3 months runway. Prioritize liquid emergency savings.</span>`;
                     }
+                }
 
                     // Financial Health Score & Spending Advisor Audit
                     function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend) {
@@ -1138,7 +1106,6 @@ function renderDashboard() {
 
                         // 3. Emergency Runway Score (Max 25 pts)
                         const baselineBurn = monthlyNeeds > 0 ? monthlyNeeds : (monthlyExpenses * 0.7) || (income * 0.5) || 20000;
-                        const baselineBurn = monthlyNeeds > 0 ? monthlyNeeds : (monthlyExpenses * 0.7) || (income * 0.5) || 0;
                         const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
                         const runwayMonths = baselineBurn > 0 ? emergencyFund / baselineBurn : 0;
                         let runwayScore = 0;
@@ -1314,13 +1281,12 @@ function renderDashboard() {
                         }
                     }
 
-                    function showQuickEmergencyModal() {
-                        const input = document.getElementById('quick-emergency-input');
-                        if (input) input.value = state.profile.emergency_fund_balance || 100000;
-                        if (input) input.value = state.profile.emergency_fund_balance ? state.profile.emergency_fund_balance : '';
-                        const modalEl = document.getElementById('emergencyModal');
-                        if (modalEl) new bootstrap.Modal(modalEl).show();
-                    }
+function showQuickEmergencyModal() {
+    const input = document.getElementById('quick-emergency-input');
+    if (input) input.value = state.profile.emergency_fund_balance ? state.profile.emergency_fund_balance : '';
+    const modalEl = document.getElementById('emergencyModal');
+    if (modalEl) new bootstrap.Modal(modalEl).show();
+}
 
                     async function handleQuickEmergencySave(e) {
                         e.preventDefault();
@@ -1799,9 +1765,598 @@ function renderDashboard() {
                         }
                     }
 
-                    // ==========================================
-                    // Mobile-Friendly Transaction Renderers
-                    // ==========================================
+// ==========================================
+// AI Financial Advisor & Spending Analyst Engine
+// ==========================================
+
+function getGeminiApiKey() {
+    return localStorage.getItem(STORAGE_KEYS.GEMINI_KEY) || '';
+}
+
+function setGeminiApiKey(key) {
+    if (key) {
+        localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, key.trim());
+    } else {
+        localStorage.removeItem(STORAGE_KEYS.GEMINI_KEY);
+    }
+    initGeminiSettingsUI();
+    renderAiStatusBanner();
+}
+
+function toggleKeyVisibility(inputId) {
+    const input = document.getElementById(inputId);
+    const icon = document.getElementById('toggle-key-icon');
+    if (!input) return;
+    if (input.type === 'password') {
+        input.type = 'text';
+        if (icon) icon.className = 'bi bi-eye-slash';
+    } else {
+        input.type = 'password';
+        if (icon) icon.className = 'bi bi-eye';
+    }
+}
+
+function handleSaveGeminiKey(e) {
+    e.preventDefault();
+    const keyInput = document.getElementById('settings-gemini-key');
+    const key = keyInput ? keyInput.value.trim() : '';
+    setGeminiApiKey(key);
+    showToast(key ? "Gemini API key saved! Live AI enabled." : "Key cleared. Using built-in local AI.", "success");
+}
+
+function handleRemoveGeminiKey() {
+    setGeminiApiKey('');
+    const keyInput = document.getElementById('settings-gemini-key');
+    if (keyInput) keyInput.value = '';
+    showToast("Gemini key removed. Reverted to built-in AI.", "info");
+}
+
+function initGeminiSettingsUI() {
+    const key = getGeminiApiKey();
+    const keyInput = document.getElementById('settings-gemini-key');
+    const statusBadge = document.getElementById('settings-gemini-status');
+    const removeBtn = document.getElementById('btn-remove-gemini-key');
+
+    if (keyInput && key) keyInput.value = key;
+    if (statusBadge) {
+        if (key) {
+            statusBadge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
+            statusBadge.innerHTML = '<i class="bi bi-stars me-1"></i>Gemini Live AI Active';
+        } else {
+            statusBadge.className = 'badge bg-primary-subtle text-primary border border-primary-subtle small';
+            statusBadge.innerHTML = '<i class="bi bi-cpu me-1"></i>Built-in AI Active';
+        }
+    }
+    if (removeBtn) {
+        removeBtn.classList.toggle('d-none', !key);
+    }
+}
+
+function renderAiStatusBanner() {
+    const key = getGeminiApiKey();
+    const badge = document.getElementById('ai-diag-engine-badge');
+    if (badge) {
+        if (key) {
+            badge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
+            badge.innerHTML = '<i class="bi bi-stars me-1"></i>Gemini Live AI';
+        } else {
+            badge.className = 'badge bg-primary-subtle text-primary border border-primary-subtle small';
+            badge.innerHTML = '<i class="bi bi-cpu me-1"></i>Built-in AI';
+        }
+    }
+}
+
+function buildFinancialContextPayload() {
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+
+    let monthlyExpenses = 0;
+    let monthlyNeeds = 0;
+    let monthlyWants = 0;
+    let monthlyInvestments = 0;
+    let weekendSpend = 0;
+    let weekdaySpend = 0;
+    const catTotals = {};
+
+    (state.expenses || []).forEach(exp => {
+        const d = new Date(exp.date);
+        if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
+            const amt = Number(exp.amount) || 0;
+            monthlyExpenses += amt;
+            catTotals[exp.category] = (catTotals[exp.category] || 0) + amt;
+
+            if (exp.category === 'Investments') {
+                monthlyInvestments += amt;
+            } else if (exp.expense_type === 'unwanted') {
+                monthlyWants += amt;
+            } else {
+                monthlyNeeds += amt;
+            }
+
+            const day = d.getDay();
+            if (day === 0 || day === 6) weekendSpend += amt;
+            else weekdaySpend += amt;
+        }
+    });
+
+    const income = Number(state.profile.monthly_income) || 0;
+    const savings = income - monthlyExpenses;
+    const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
+    const nw = state.netWorth || {};
+    const totalAssets = (Number(nw.cash) || 0) + (Number(nw.stocks) || 0) + (Number(nw.epf) || 0) + (Number(nw.other) || 0);
+    const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
+    const creditCardDebt = Number(nw.cards) || 0;
+
+    return {
+        income,
+        monthlyExpenses,
+        monthlyNeeds,
+        monthlyWants,
+        monthlyInvestments,
+        savings,
+        savingsRate: income > 0 ? (((savings + monthlyInvestments) / income) * 100) : 0,
+        weekendSpend,
+        weekdaySpend,
+        weekendPct: (weekendSpend + weekdaySpend) > 0 ? Math.round((weekendSpend / (weekendSpend + weekdaySpend)) * 100) : 0,
+        catTotals,
+        budgets: state.budgets || {},
+        goal: state.goal || {},
+        emergencyFund,
+        totalAssets,
+        totalDebts,
+        creditCardDebt,
+        savedByWishlistControl: Number(state.profile.saved_by_control) || 0,
+        wishlistCoolingCount: (state.wishlist || []).filter(w => w.status === 'cooling').length,
+        subscriptionCount: (state.subscriptions || []).length,
+        totalSubscriptions: (state.subscriptions || []).reduce((sum, s) => sum + (Number(s.amount) || 0), 0)
+    };
+}
+
+async function callGeminiAPI(systemPrompt, userQuery) {
+    const apiKey = getGeminiApiKey();
+    if (!apiKey) throw new Error("No Gemini API key configured.");
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent?key=${apiKey}`;
+    const payload = {
+        contents: [
+            {
+                role: "user",
+                parts: [
+                    { text: `${systemPrompt}\n\nUser Question:\n${userQuery}` }
+                ]
+            }
+        ],
+        generationConfig: {
+            temperature: 0.3,
+            maxOutputTokens: 1000
+        }
+    };
+
+    const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+    });
+
+    if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error?.message || `API error ${res.status}`);
+    }
+
+    const data = await res.json();
+    const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!candidate) throw new Error("Empty response received from Gemini.");
+    return candidate;
+}
+
+function formatAiResponseHtml(text) {
+    if (!text) return '';
+    let html = escapeHtml(text)
+        .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
+        .replace(/\*(.*?)\*/g, '<em>$1</em>')
+        .replace(/^[\*\-]\s+(.*)$/gm, '<li class="mb-1">$1</li>')
+        .replace(/(<li.*<\/li>)/s, '<ul class="ps-3 mb-2">$1</ul>')
+        .replace(/\n\n/g, '<br><br>')
+        .replace(/\n/g, '<br>');
+    return html;
+}
+
+async function runAiSpendingAudit() {
+    const btn = document.getElementById('btn-run-ai-audit');
+    const titleEl = document.getElementById('ai-diag-title');
+    const summaryEl = document.getElementById('ai-diag-summary');
+
+    if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>Analyzing...';
+    }
+
+    const ctx = buildFinancialContextPayload();
+    const apiKey = getGeminiApiKey();
+
+    try {
+        if (apiKey && navigator.onLine) {
+            const systemPrompt = `You are Antigravity, a certified personal financial doctor. Below is the user's monthly financial snapshot:
+- Income: ₹${ctx.income}
+- Monthly Expenses: ₹${ctx.monthlyExpenses} (Needs: ₹${ctx.monthlyNeeds}, Wants: ₹${ctx.monthlyWants}, Investments/Savings: ₹${ctx.monthlyInvestments})
+- Net Savings: ₹${ctx.savings} (${ctx.savingsRate.toFixed(1)}% savings rate)
+- Weekend Spending: ${ctx.weekendPct}% of total monthly expense
+- Emergency Fund: ₹${ctx.emergencyFund}
+- Net Worth: Assets ₹${ctx.totalAssets}, Debts ₹${ctx.totalDebts} (Credit Card: ₹${ctx.creditCardDebt})
+- Category breakdown: ${JSON.stringify(ctx.catTotals)}
+- Active Subscriptions: ₹${ctx.totalSubscriptions}/mo
+Provide:
+1. One concise executive verdict sentence (Health status).
+2. Exactly 3 actionable priority bullet points with specific rupee numbers to cut waste or invest. Keep tone encouraging, practical, and sharp.`;
+
+            const geminiResponse = await callGeminiAPI(systemPrompt, "Provide my comprehensive spending audit and optimization advice.");
+            if (titleEl) {
+                titleEl.className = "small fw-bold text-primary";
+                titleEl.textContent = "AI Financial Health Audit (Gemini Live)";
+            }
+            if (summaryEl) summaryEl.innerHTML = formatAiResponseHtml(geminiResponse);
+            generateLocalAiSpendingAudit(ctx, true);
+        } else {
+            generateLocalAiSpendingAudit(ctx);
+        }
+    } catch (err) {
+        console.warn("Gemini Live audit failed, using built-in AI:", err);
+        generateLocalAiSpendingAudit(ctx);
+        showToast("Using built-in AI advisor (Gemini API offline or invalid key).", "info");
+    } finally {
+        if (btn) {
+            btn.disabled = false;
+            btn.innerHTML = '<i class="bi bi-magic me-1"></i>Analyze My Finances';
+        }
+    }
+}
+
+function generateLocalAiSpendingAudit(ctx, cardsOnly = false) {
+    const titleEl = document.getElementById('ai-diag-title');
+    const summaryEl = document.getElementById('ai-diag-summary');
+    const container = document.getElementById('ai-insights-container');
+
+    if (!cardsOnly) {
+        let verdict = "Financial Health: Stable Baseline";
+        let verdictClass = "text-success";
+        let summaryText = "";
+
+        if (ctx.income <= 0 && ctx.monthlyExpenses <= 0) {
+            verdict = "Awaiting Financial Data";
+            verdictClass = "text-muted";
+            summaryText = "Add your monthly income in Settings and log a few daily transactions to unlock real-time AI spending audits.";
+        } else if (ctx.monthlyExpenses > (ctx.income > 0 ? ctx.income : 0) && ctx.income > 0) {
+            verdict = "Caution: Deficit Spending Detected ⚠️";
+            verdictClass = "text-danger";
+            summaryText = `Your monthly spending (₹${ctx.monthlyExpenses.toLocaleString('en-IN')}) exceeds your income by ₹${(ctx.monthlyExpenses - ctx.income).toLocaleString('en-IN')}. Immediate spending freeze on non-essentials recommended.`;
+        } else if (ctx.savingsRate >= 25 && ctx.creditCardDebt === 0) {
+            verdict = "Fortress Cashflow: Exceptional Discipline 🏆";
+            verdictClass = "text-success";
+            summaryText = `Outstanding performance! You are saving ${ctx.savingsRate.toFixed(1)}% of your income with zero high-interest credit card debt. Maintain disciplined SIP allocations.`;
+        } else if (ctx.weekendPct >= 45) {
+            verdict = "Weekend Leakage Alert ⚠️";
+            verdictClass = "text-warning";
+            summaryText = `${ctx.weekendPct}% of your monthly expenses occur on Saturdays & Sundays. Discretionary outings and food delivery are eroding your savings velocity.`;
+        } else {
+            verdict = `Balanced Momentum: Saving ${ctx.savingsRate.toFixed(1)}%`;
+            verdictClass = "text-primary";
+            summaryText = `Your essential needs are controlled. Focus on capping avoidable impulse buys and building 6 months of emergency runway.`;
+        }
+
+        if (titleEl) {
+            titleEl.className = `small fw-bold ${verdictClass}`;
+            titleEl.textContent = verdict;
+        }
+        if (summaryEl) {
+            summaryEl.textContent = summaryText;
+        }
+    }
+
+    // Render Dynamic Insight Cards
+    if (container) {
+        const cards = [];
+
+        // Card A: 50/30/20 Balance Advice
+        const wantsRatio = ctx.income > 0 ? (ctx.monthlyWants / ctx.income) * 100 : 0;
+        if (wantsRatio > 30) {
+            const excessWants = Math.max(0, ctx.monthlyWants - (ctx.income * 0.3));
+            cards.push(`
+                <div class="col-md-6">
+                    <div class="p-2 border border-warning rounded-3 bg-white h-100">
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge bg-warning text-dark"><i class="bi bi-pie-chart me-1"></i>50/30/20 Alert</span>
+                            <strong class="small text-dark">Wants Exceed 30%</strong>
+                        </div>
+                        <div class="small text-muted" style="font-size: 0.75rem;">
+                            Non-essential discretionary items account for ${wantsRatio.toFixed(1)}% of income (₹${excessWants.toLocaleString('en-IN', { maximumFractionDigits: 0 })} above target). Redirect these to SIP or Emergency funds.
+                        </div>
+                    </div>
+                </div>
+            `);
+        } else {
+            cards.push(`
+                <div class="col-md-6">
+                    <div class="p-2 border border-success rounded-3 bg-white h-100">
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge bg-success"><i class="bi bi-shield-check me-1"></i>Healthy Needs Split</span>
+                            <strong class="small text-dark">50/30/20 in Good Standing</strong>
+                        </div>
+                        <div class="small text-muted" style="font-size: 0.75rem;">
+                            Wants are within healthy limits (${wantsRatio.toFixed(1)}% vs 30% cap). Great disciplined impulse control!
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        // Card B: Credit Card Debt vs Gold / Investments Strategy
+        if (ctx.creditCardDebt > 0) {
+            cards.push(`
+                <div class="col-md-6">
+                    <div class="p-2 border border-danger rounded-3 bg-white h-100">
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge bg-danger"><i class="bi bi-credit-card me-1"></i>Debt Priority</span>
+                            <strong class="small text-dark">Clear Credit Card Dues First</strong>
+                        </div>
+                        <div class="small text-muted" style="font-size: 0.75rem;">
+                            Credit card interest charges ~36% to 42% APR. Clearing your ₹${ctx.creditCardDebt.toLocaleString('en-IN')} CC balance gives an instant guaranteed ~40% return, superior to gold or stock yields right now.
+                        </div>
+                    </div>
+                </div>
+            `);
+        } else {
+            cards.push(`
+                <div class="col-md-6">
+                    <div class="p-2 border rounded-3 bg-white h-100">
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge bg-primary"><i class="bi bi-coin me-1"></i>Wealth Building</span>
+                            <strong class="small text-dark">Zero High-Cost Debt</strong>
+                        </div>
+                        <div class="small text-muted" style="font-size: 0.75rem;">
+                            No revolving credit card liabilities. You can safely allocate monthly surplus into gold, sovereign bonds, or index SIPs.
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        // Card C: Impulse Wishlist Avoidance Win
+        if (ctx.savedByWishlistControl > 0) {
+            cards.push(`
+                <div class="col-md-6">
+                    <div class="p-2 border border-success rounded-3 bg-white h-100">
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge bg-success"><i class="bi bi-hourglass-split me-1"></i>Impulse Win</span>
+                            <strong class="small text-dark">₹${ctx.savedByWishlistControl.toLocaleString('en-IN')} Saved via Pause</strong>
+                        </div>
+                        <div class="small text-muted" style="font-size: 0.75rem;">
+                            The 48-hour cool-off rule successfully prevented impulse purchases. That saved capital is compoundable wealth.
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        // Card D: Recurring Subscriptions Audit
+        if (ctx.totalSubscriptions > 0) {
+            cards.push(`
+                <div class="col-md-6">
+                    <div class="p-2 border rounded-3 bg-white h-100">
+                        <div class="d-flex align-items-center gap-2 mb-1">
+                            <span class="badge bg-info text-white"><i class="bi bi-arrow-repeat me-1"></i>Subscriptions</span>
+                            <strong class="small text-dark">₹${ctx.totalSubscriptions.toLocaleString('en-IN')}/mo Fixed Subscriptions</strong>
+                        </div>
+                        <div class="small text-muted" style="font-size: 0.75rem;">
+                            ${ctx.subscriptionCount} active recurring services tracked. Audit OTT and gym plans every quarter to eliminate inactive renewals.
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        container.innerHTML = cards.join('');
+    }
+}
+
+function askAiQuestion(promptText) {
+    const input = document.getElementById('ai-query-input');
+    if (input) {
+        input.value = promptText;
+        submitAiQuery();
+    }
+}
+
+async function submitAiQuery() {
+    const input = document.getElementById('ai-query-input');
+    const btn = document.getElementById('btn-ai-submit');
+    const resBox = document.getElementById('ai-response-box');
+    const resContent = document.getElementById('ai-response-content');
+
+    if (!input) return;
+    const query = input.value.trim();
+    if (!query) {
+        showToast("Please enter a question for the advisor.", "warning");
+        return;
+    }
+
+    if (resBox) resBox.classList.remove('d-none');
+    if (resContent) {
+        resContent.innerHTML = '<span class="spinner-border spinner-border-sm me-2 text-primary"></span>Analyzing your real transactions and financial balance sheet...';
+    }
+    if (btn) btn.disabled = true;
+
+    const ctx = buildFinancialContextPayload();
+    const apiKey = getGeminiApiKey();
+
+    try {
+        if (apiKey && navigator.onLine) {
+            const systemPrompt = `You are Antigravity, an expert personal financial advisor. Below is the user's live financial data:
+- Monthly Income: ₹${ctx.income}
+- Total Spent This Month: ₹${ctx.monthlyExpenses} (Needs: ₹${ctx.monthlyNeeds}, Wants: ₹${ctx.monthlyWants}, Investments/Savings: ₹${ctx.monthlyInvestments})
+- Net Monthly Savings: ₹${ctx.savings} (${ctx.savingsRate.toFixed(1)}% savings rate)
+- Weekend Spending: ${ctx.weekendPct}% of total monthly expense
+- Emergency Fund: ₹${ctx.emergencyFund}
+- Net Worth: Assets ₹${ctx.totalAssets}, Debts ₹${ctx.totalDebts} (Credit Card: ₹${ctx.creditCardDebt})
+- Category breakdown: ${JSON.stringify(ctx.catTotals)}
+- Active Subscriptions: ₹${ctx.totalSubscriptions}/mo
+Answer the user's question directly, practically, and with exact numbers from their finances. Use bullet points and clear recommendations. Keep length under 180 words.`;
+
+            const aiText = await callGeminiAPI(systemPrompt, query);
+            if (resContent) resContent.innerHTML = formatAiResponseHtml(aiText);
+        } else {
+            const localAnswer = generateLocalAiAnswer(query, ctx);
+            if (resContent) resContent.innerHTML = localAnswer;
+        }
+    } catch (err) {
+        console.warn("Live Gemini query error, falling back to local reasoning:", err);
+        const localAnswer = generateLocalAiAnswer(query, ctx);
+        if (resContent) {
+            resContent.innerHTML = `${localAnswer}<div class="mt-2 text-muted" style="font-size: 0.72rem;"><em>Note: Generated via built-in advisor engine (Gemini API unavailable or offline).</em></div>`;
+        }
+    } finally {
+        if (btn) btn.disabled = false;
+    }
+}
+
+function generateLocalAiAnswer(query, ctx) {
+    const q = query.toLowerCase();
+
+    // 1. Can I afford X / purchase decision
+    if (q.includes("afford") || q.includes("buy") || q.includes("purchase")) {
+        const matches = query.match(/(\d+[\d,]*)/);
+        const amount = matches ? parseFloat(matches[1].replace(/,/g, '')) : 10000;
+        const remainingCash = Math.max(0, ctx.savings);
+
+        if (amount <= 0) {
+            return `<strong>Purchase Evaluation:</strong> Please specify an amount (e.g. <em>"Can I afford ₹10,000?"</em>).`;
+        }
+
+        if (ctx.creditCardDebt > 0) {
+            return `
+                <div class="alert alert-warning py-2 mb-2">
+                    <strong>Verdict: Not Recommended Right Now ⚠️</strong>
+                </div>
+                You currently have <strong>₹${ctx.creditCardDebt.toLocaleString('en-IN')}</strong> in high-interest credit card debt.
+                <ul class="mb-1 ps-3">
+                    <li>Credit card interest runs at <strong>36%–42% APR</strong>, which will outpace any perceived utility.</li>
+                    <li>Pay off your credit card dues in full before taking on discretionary purchases of ₹${amount.toLocaleString('en-IN')}.</li>
+                </ul>
+            `;
+        } else if (amount > remainingCash) {
+            return `
+                <div class="alert alert-warning py-2 mb-2">
+                    <strong>Verdict: Caution - Exceeds Uncommitted Savings ⚠️</strong>
+                </div>
+                This purchase of <strong>₹${amount.toLocaleString('en-IN')}</strong> exceeds your remaining monthly cash surplus of <strong>₹${remainingCash.toLocaleString('en-IN')}</strong>.
+                <ul class="mb-1 ps-3">
+                    <li>Buying this now will dip into your emergency fund or trigger overspending.</li>
+                    <li><strong>Smart Move:</strong> Route this to your <strong>48-Hour Wishlist</strong>. If you still need it after 2 days, plan it into next month's budget.</li>
+                </ul>
+            `;
+        } else {
+            return `
+                <div class="alert alert-success py-2 mb-2">
+                    <strong>Verdict: Affordable within Cashflow ✅</strong>
+                </div>
+                You have <strong>₹${remainingCash.toLocaleString('en-IN')}</strong> in uncommitted savings this month, which comfortably covers <strong>₹${amount.toLocaleString('en-IN')}</strong>.
+                <ul class="mb-1 ps-3">
+                    <li>Post-purchase surplus will remain at ₹${(remainingCash - amount).toLocaleString('en-IN')}.</li>
+                    <li>Ensure you classify it as <em>Wanted</em> or <em>Needed</em> to keep your 50/30/20 balance accurate.</li>
+                </ul>
+            `;
+        }
+    }
+
+    // 2. How to save / cut expenses
+    if (q.includes("save") || q.includes("cut") || q.includes("reduce")) {
+        const matches = query.match(/(\d+[\d,]*)/);
+        const targetCut = matches ? parseFloat(matches[1].replace(/,/g, '')) : 5000;
+
+        let suggestions = [];
+        if (ctx.weekendPct >= 40) {
+            suggestions.push(`<strong>Trim Weekend Dining & Leisure:</strong> ${ctx.weekendPct}% of spending happens on Sat-Sun. Swapping 1 dining outing for home-cooked meals saves ~₹1,500/week.`);
+        }
+        if (ctx.totalSubscriptions > 1000) {
+            suggestions.push(`<strong>Audit Recurring Subscriptions:</strong> You have ₹${ctx.totalSubscriptions.toLocaleString('en-IN')}/mo in fixed renewals. Pausing unused OTT/gym services frees ₹500–₹1,000 immediately.`);
+        }
+        if (ctx.monthlyWants > 2000) {
+            suggestions.push(`<strong>Enforce 48-Hr Cooling-Off Rule:</strong> Non-essential items total ₹${ctx.monthlyWants.toLocaleString('en-IN')} this month. Waiting 48 hours curbs 80% of impulse buying.`);
+        }
+        if (suggestions.length === 0) {
+            suggestions.push(`<strong>Set Daily Spend Velocity:</strong> Set a daily safe spending cap in Settings to keep daily discretionary outflow disciplined.`);
+        }
+
+        return `
+            <strong>Blueprint to Save ₹${targetCut.toLocaleString('en-IN')} This Month:</strong>
+            <ul class="mt-2 ps-3">
+                ${suggestions.map(s => `<li class="mb-2">${s}</li>`).join('')}
+            </ul>
+            <div class="text-success small fw-semibold">
+                <i class="bi bi-graph-up-arrow me-1"></i>Redirecting ₹${targetCut.toLocaleString('en-IN')} into an index SIP at 12% annual yield generates ~₹4.1 Lakhs in 5 years!
+            </div>
+        `;
+    }
+
+    // 3. Gold vs Credit card debt
+    if (q.includes("gold") || q.includes("debt") || q.includes("credit card") || q.includes("silver") || q.includes("sip")) {
+        if (ctx.creditCardDebt > 0) {
+            return `
+                <div class="alert alert-info py-2 mb-2">
+                    <strong>Financial Doctor Recommendation: Prioritize Credit Card Payoff First 💳</strong>
+                </div>
+                You have active credit card debt of <strong>₹${ctx.creditCardDebt.toLocaleString('en-IN')}</strong>.
+                <ul class="mb-1 ps-3">
+                    <li>Credit cards in India charge <strong>36% to 42% APR (3%–3.5% per month)</strong> plus GST and late fees.</li>
+                    <li>Gold and mutual fund investments historically yield <strong>11% to 14% p.a.</strong></li>
+                    <li>Paying off a 40% debt yields a guaranteed <strong>40% risk-free return</strong> on your money!</li>
+                    <li><strong>Action Plan:</strong> Direct 100% of extra capital to eliminate CC debt first. Once debt-free, start recurring SIPs and Gold accumulation.</li>
+                </ul>
+            `;
+        } else {
+            return `
+                <div class="alert alert-success py-2 mb-2">
+                    <strong>Financial Doctor Recommendation: Healthy for Gold & Investments 🪙</strong>
+                </div>
+                You have zero revolving credit card dues.
+                <ul class="mb-1 ps-3">
+                    <li><strong>Asset Allocation:</strong> Keep 70% of long-term investments in Equity SIPs (Index / Large & Midcap) and 10%–15% in Gold/Silver as an inflation hedge.</li>
+                    <li>Ensure your <strong>Emergency Fund</strong> has at least 3 months of baseline expenses before locking funds into illiquid assets.</li>
+                </ul>
+            `;
+        }
+    }
+
+    // 4. Weekend / Discretionary Leakage
+    if (q.includes("weekend") || q.includes("leak") || q.includes("impulse")) {
+        return `
+            <strong>Spending Pattern & Leakage Diagnosis:</strong>
+            <ul class="mt-2 ps-3">
+                <li><strong>Weekend Share:</strong> ${ctx.weekendPct}% of this month's spending occurred on weekends (₹${ctx.weekendSpend.toLocaleString('en-IN')}).</li>
+                <li><strong>Weekday Share:</strong> ${100 - ctx.weekendPct}% occurred on weekdays (₹${ctx.weekdaySpend.toLocaleString('en-IN')}).</li>
+                <li><strong>Discretionary Non-Essentials:</strong> ₹${ctx.monthlyWants.toLocaleString('en-IN')} logged as avoidable / wanted items.</li>
+                <li><strong>Anti-Leakage Prescription:</strong> Use the <strong>Overspend Guardrail</strong> to intercept unplanned weekend shopping before payments breach limits.</li>
+            </ul>
+        `;
+    }
+
+    // 5. Default General Diagnostic
+    return `
+        <strong>Holistic Financial Summary:</strong>
+        <ul class="mt-2 ps-3">
+            <li><strong>Monthly Cashflow:</strong> Income ₹${ctx.income.toLocaleString('en-IN')} • Spent ₹${ctx.monthlyExpenses.toLocaleString('en-IN')} • Savings ₹${ctx.savings.toLocaleString('en-IN')} (${ctx.savingsRate.toFixed(1)}%).</li>
+            <li><strong>Emergency Cushion:</strong> ₹${ctx.emergencyFund.toLocaleString('en-IN')} in liquid savings.</li>
+            <li><strong>Liabilities:</strong> Total debts ₹${ctx.totalDebts.toLocaleString('en-IN')} (Credit Cards: ₹${ctx.creditCardDebt.toLocaleString('en-IN')}).</li>
+        </ul>
+        <div class="small text-muted">
+            Ask specific questions like <em>"Can I afford ₹5,000?"</em>, <em>"How to cut expenses?"</em>, or <em>"Analyze my weekend leakage"</em> for targeted guidance!
+        </div>
+    `;
+}
+
+// ==========================================
+// Mobile-Friendly Transaction Renderers
+// ==========================================
                     function renderRecentExpensesTable() {
                         const recentListContainer = document.getElementById('dash-recent-list');
                         const recentTable = document.getElementById('dash-recent-table');
@@ -2586,6 +3141,8 @@ function renderDashboard() {
                             state.user = getOrCreateGuestUser();
                         }
                         updateUserUI();
+                        initGeminiSettingsUI();
+                        renderAiStatusBanner();
 
                         const dateInput = document.getElementById('expense-date');
                         if (dateInput) {
