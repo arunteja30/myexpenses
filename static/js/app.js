@@ -37,11 +37,15 @@ const state = {
         email: "",
         monthly_income: 50000,
         emergency_fund_balance: 100000,
+        monthly_income: 0,
+        emergency_fund_balance: 0,
         saved_by_control: 0
     },
     goal: {
         target_amount: 100000,
         target_months: 3
+        target_amount: 0,
+        target_months: 1
     },
     budgets: {
         Food: 10000,
@@ -51,12 +55,18 @@ const state = {
         Bills: 6000,
         Healthcare: 2000
     },
+    budgets: {},
     netWorth: {
         cash: 50000,
         stocks: 100000,
         epf: 80000,
         other: 20000,
         cards: 5000,
+        cash: 0,
+        stocks: 0,
+        epf: 0,
+        other: 0,
+        cards: 0,
         personal: 0,
         vehicle: 0,
         home: 0
@@ -100,6 +110,241 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 // ==========================================
+// Local-First Storage & Data Persistence Engine
+// ==========================================
+const STORAGE_KEYS = {
+    EXPENSES: 'myexpenses_data_expenses',
+    PROFILE: 'myexpenses_data_profile',
+    GOAL: 'myexpenses_data_goal',
+    BUDGETS: 'myexpenses_data_budgets',
+    SUBSCRIPTIONS: 'myexpenses_data_subscriptions',
+    WISHLIST: 'myexpenses_data_wishlist',
+    NET_WORTH: 'myexpenses_data_networth',
+    GUEST_USER: 'myexpenses_guest_user'
+};
+
+function getOrCreateGuestUser() {
+    let guest = null;
+    try {
+        guest = JSON.parse(localStorage.getItem(STORAGE_KEYS.GUEST_USER));
+    } catch (e) { }
+
+    if (!guest || !guest.uid) {
+        guest = {
+            uid: 'guest_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
+            email: 'guest@device.local',
+            displayName: 'Guest User',
+            isGuest: true
+        };
+        try {
+            localStorage.setItem(STORAGE_KEYS.GUEST_USER, JSON.stringify(guest));
+        } catch (e) { }
+    }
+    return guest;
+}
+
+function loadAllLocalData() {
+    try {
+        if (!state.user) {
+            state.user = getOrCreateGuestUser();
+        }
+
+        const storedExpenses = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSES));
+        if (Array.isArray(storedExpenses) && storedExpenses.length > 0) {
+            state.expenses = storedExpenses;
+        }
+
+        const storedProfile = JSON.parse(localStorage.getItem(STORAGE_KEYS.PROFILE));
+        if (storedProfile) {
+            state.profile = { ...state.profile, ...storedProfile };
+        }
+
+        const storedGoal = JSON.parse(localStorage.getItem(STORAGE_KEYS.GOAL));
+        if (storedGoal) {
+            state.goal = { ...state.goal, ...storedGoal };
+        }
+
+        const storedBudgets = JSON.parse(localStorage.getItem(STORAGE_KEYS.BUDGETS));
+        if (storedBudgets) {
+            state.budgets = { ...state.budgets, ...storedBudgets };
+        }
+
+        const storedSubs = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUBSCRIPTIONS));
+        if (Array.isArray(storedSubs)) {
+            state.subscriptions = storedSubs;
+        }
+
+        const storedWishlist = JSON.parse(localStorage.getItem(STORAGE_KEYS.WISHLIST));
+        if (Array.isArray(storedWishlist)) {
+            state.wishlist = storedWishlist;
+        }
+
+        const storedNetWorth = JSON.parse(localStorage.getItem(STORAGE_KEYS.NET_WORTH));
+        if (storedNetWorth) {
+            state.netWorth = { ...state.netWorth, ...storedNetWorth };
+        }
+    } catch (e) {
+        console.warn("Failed loading from localStorage:", e);
+    }
+}
+
+function persistLocalData(key, data) {
+    try {
+        localStorage.setItem(key, JSON.stringify(data));
+    } catch (e) {
+        console.warn("Failed saving to localStorage key", key, e);
+    }
+}
+
+// Core Unified Expense Persistence (Local First + Cloud Sync)
+async function saveExpenseRecord(expenseData, editId = null) {
+    if (!state.user) {
+        state.user = getOrCreateGuestUser();
+    }
+
+    const id = editId || ('exp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));
+    const fullExpense = {
+        ...expenseData,
+        id: id,
+        amount: Number(expenseData.amount) || 0,
+        updatedAt: new Date().toISOString()
+    };
+    if (!editId) {
+        fullExpense.createdAt = fullExpense.createdAt || new Date().toISOString();
+    }
+
+    // 1. Immediate Optimistic Local Update
+    if (editId) {
+        const idx = state.expenses.findIndex(e => e.id === editId);
+        if (idx !== -1) {
+            state.expenses[idx] = fullExpense;
+        } else {
+            state.expenses.unshift(fullExpense);
+        }
+    } else {
+        state.expenses.unshift(fullExpense);
+    }
+
+    // Keep sorted by date descending
+    state.expenses.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+
+    // Save to localStorage
+    persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+
+    // Refresh UI immediately
+    if (state.activeView === 'dashboard') renderDashboard();
+    if (state.activeView === 'expenses') renderExpensesTable();
+    if (state.activeView === 'reports') renderReportsChart();
+
+    showToast(editId ? "Expense updated successfully!" : "Expense added successfully!", "success");
+
+    // 2. Cloud Sync (if authenticated with Firebase)
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}/expenses/${id}`).set(fullExpense);
+        } catch (err) {
+            console.warn("Cloud sync queued for expense:", err);
+            saveExpenseOffline(fullExpense);
+        }
+    } else if (state.user && !state.user.isGuest) {
+        saveExpenseOffline(fullExpense);
+    }
+
+    return id;
+}
+
+async function deleteExpenseRecord(id) {
+    const idx = state.expenses.findIndex(e => e.id === id);
+    if (idx !== -1) {
+        state.expenses.splice(idx, 1);
+        persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+
+        if (state.activeView === 'dashboard') renderDashboard();
+        if (state.activeView === 'expenses') renderExpensesTable();
+        if (state.activeView === 'reports') renderReportsChart();
+    }
+
+    showToast("Expense deleted.", "info");
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}/expenses/${id}`).remove();
+        } catch (err) {
+            console.warn("Cloud delete failed:", err);
+        }
+    }
+}
+
+async function syncLocalDataToCloud(uid) {
+    if (!isFirebaseReady || !db || !uid) return;
+
+    try {
+        // Sync profile
+        if (state.profile) {
+            await db.ref(`users/${uid}/profile`).update({
+                username: state.profile.username || 'User',
+                monthly_income: Number(state.profile.monthly_income) || 0,
+                emergency_fund_balance: Number(state.profile.emergency_fund_balance) || 100000,
+                emergency_fund_balance: Number(state.profile.emergency_fund_balance) || 0,
+                saved_by_control: Number(state.profile.saved_by_control) || 0
+            });
+        }
+
+        // Sync goal
+        if (state.goal) {
+            await db.ref(`users/${uid}/goal`).update({
+                target_amount: Number(state.goal.target_amount) || 100000,
+                target_months: Number(state.goal.target_months) || 3
+                target_amount: Number(state.goal.target_amount) || 0,
+                target_months: Number(state.goal.target_months) || 1
+            });
+        }
+
+        // Sync budgets
+        if (state.budgets) {
+            await db.ref(`users/${uid}/budgets`).update(state.budgets);
+        }
+
+        // Sync net worth
+        if (state.netWorth) {
+            await db.ref(`users/${uid}/net_worth`).update(state.netWorth);
+        }
+
+        // Sync wishlist
+        if (state.wishlist && state.wishlist.length > 0) {
+            for (const item of state.wishlist) {
+                if (item.id) {
+                    await db.ref(`users/${uid}/wishlist/${item.id}`).set(item);
+                }
+            }
+        }
+
+        // Sync subscriptions
+        if (state.subscriptions && state.subscriptions.length > 0) {
+            for (const sub of state.subscriptions) {
+                if (sub.id) {
+                    await db.ref(`users/${uid}/subscriptions/${sub.id}`).set(sub);
+                }
+            }
+        }
+
+        // Sync expenses
+        const snapshot = await db.ref(`users/${uid}/expenses`).once('value');
+        const cloudExpenses = snapshot.val() || {};
+        const cloudIds = Object.keys(cloudExpenses);
+
+        const localExpenses = state.expenses || [];
+        for (const exp of localExpenses) {
+            if (!cloudIds.includes(exp.id)) {
+                await db.ref(`users/${uid}/expenses/${exp.id}`).set(exp);
+            }
+        }
+    } catch (e) {
+        console.warn("Error syncing local data to cloud:", e);
+    }
+}
+
+// ==========================================
 // Network Status & Offline Sync
 // ==========================================
 function initNetworkListeners() {
@@ -120,23 +365,21 @@ function updateNetworkStatus() {
     } else {
         badge.className = 'badge rounded-pill bg-warning-subtle text-warning py-1 px-2 border border-warning';
         badge.innerHTML = '<i class="bi bi-wifi-off"></i><span class="d-none d-sm-inline ms-1">Offline</span>';
-        showToast("You are offline. Expenses will be saved locally and synced once reconnected.", "warning");
+        showToast("You are offline. Data saved locally and will sync once reconnected.", "warning");
     }
 }
 
 function saveExpenseOffline(expenseData) {
     const queue = JSON.parse(localStorage.getItem('myexpenses_offline_queue') || '[]');
-    const tempId = 'offline_' + Date.now();
-    queue.push({ ...expenseData, id: tempId, isOffline: true });
-    localStorage.setItem('myexpenses_offline_queue', JSON.stringify(queue));
-
-    state.expenses.unshift({ ...expenseData, id: tempId, isOffline: true });
-    renderDashboard();
-    showToast("Saved offline! Will sync when reconnected.", "info");
+    const tempId = expenseData.id || ('offline_' + Date.now());
+    if (!queue.some(item => item.id === tempId)) {
+        queue.push({ ...expenseData, id: tempId, isOffline: true });
+        localStorage.setItem('myexpenses_offline_queue', JSON.stringify(queue));
+    }
 }
 
 async function syncOfflineQueue() {
-    if (!state.user || !db) return;
+    if (!state.user || state.user.isGuest || !db || !isFirebaseReady) return;
     const queue = JSON.parse(localStorage.getItem('myexpenses_offline_queue') || '[]');
     if (queue.length === 0) return;
 
@@ -144,7 +387,7 @@ async function syncOfflineQueue() {
     for (const item of queue) {
         try {
             const { id, isOffline, ...cleanData } = item;
-            await db.ref(`users/${state.user.uid}/expenses`).push(cleanData);
+            await db.ref(`users/${state.user.uid}/expenses/${id}`).set({ id, ...cleanData });
             successful.push(id);
         } catch (err) {
             console.error("Failed to sync item:", item, err);
@@ -199,8 +442,8 @@ function showToast(message, type = 'primary') {
 // View Router & Navigation
 // ==========================================
 function navigate(viewName, params = {}) {
-    if (!state.user && !['landing', 'auth'].includes(viewName)) {
-        viewName = 'landing';
+    if (!state.user) {
+        state.user = getOrCreateGuestUser();
     }
 
     state.activeView = viewName;
@@ -225,7 +468,7 @@ function navigate(viewName, params = {}) {
 
     const bottomNav = document.getElementById('bottom-nav');
     if (bottomNav) {
-        bottomNav.classList.toggle('d-none', ['landing', 'auth'].includes(viewName) || !state.user);
+        bottomNav.classList.toggle('d-none', ['landing', 'auth'].includes(viewName));
     }
 
     if (viewName === 'auth') {
@@ -285,6 +528,12 @@ function getCategoryMeta(category) {
             return { icon: 'bi-heart-pulse', class: 'cat-avatar-healthcare' };
         case 'Education':
             return { icon: 'bi-book', class: 'cat-avatar-education' };
+        case 'Investments':
+            return { icon: 'bi-coin', class: 'cat-avatar-investments' };
+        case 'Debt':
+            return { icon: 'bi-credit-card-2-front', class: 'cat-avatar-debt' };
+        case 'Gifts':
+            return { icon: 'bi-gift', class: 'cat-avatar-gifts' };
         default:
             return { icon: 'bi-tag', class: 'cat-avatar-other' };
     }
@@ -314,20 +563,35 @@ function switchAuthMode(mode) {
 
 async function handleAuthSubmit(e) {
     e.preventDefault();
-    const email = document.getElementById('auth-email').value.trim();
+    let email = document.getElementById('auth-email').value.trim();
     const password = document.getElementById('auth-password').value;
     const username = document.getElementById('auth-username').value.trim() || 'User';
     const income = parseFloat(document.getElementById('auth-income').value) || 50000;
+    const income = parseFloat(document.getElementById('auth-income').value) || 0;
 
     const spinner = document.getElementById('auth-spinner');
     const alertEl = document.getElementById('auth-error-alert');
-    spinner.classList.remove('d-none');
-    alertEl.classList.add('d-none');
+    if (spinner) spinner.classList.remove('d-none');
+    if (alertEl) alertEl.classList.add('d-none');
+
+    // Support plain username login from legacy Flask app by mapping to standard email domain
+    if (!email.includes('@')) {
+        email = `${email.toLowerCase().replace(/[^a-z0-9_]/g, '')}@myexpenses.app`;
+    }
 
     try {
         if (state.authMode === 'register') {
             const userCredential = await auth.createUserWithEmailAndPassword(email, password);
             const uid = userCredential.user.uid;
+
+            state.profile = {
+                ...state.profile,
+                username: username,
+                email: email,
+                monthly_income: income,
+                emergency_fund_balance: income * 2
+            };
+            persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
 
             await db.ref(`users/${uid}/profile`).set({
                 username: username,
@@ -341,6 +605,8 @@ async function handleAuthSubmit(e) {
             await db.ref(`users/${uid}/goal`).set({
                 target_amount: 100000,
                 target_months: 3,
+                target_amount: state.goal.target_amount || 0,
+                target_months: state.goal.target_months || 1,
                 createdAt: new Date().toISOString()
             });
 
@@ -354,10 +620,12 @@ async function handleAuthSubmit(e) {
         }
     } catch (err) {
         console.error("Auth error:", err);
-        alertEl.textContent = getFriendlyAuthError(err);
-        alertEl.classList.remove('d-none');
+        if (alertEl) {
+            alertEl.textContent = getFriendlyAuthError(err);
+            alertEl.classList.remove('d-none');
+        }
     } finally {
-        spinner.classList.add('d-none');
+        if (spinner) spinner.classList.add('d-none');
     }
 }
 
@@ -376,10 +644,19 @@ async function forgotPassword() {
 }
 
 function logoutUser() {
-    auth.signOut().then(() => {
-        showToast("Signed out successfully.", "info");
+    if (isFirebaseReady && auth) {
+        auth.signOut().then(() => {
+            state.user = getOrCreateGuestUser();
+            showToast("Signed out successfully.", "info");
+            navigate('landing');
+        }).catch(() => {
+            state.user = getOrCreateGuestUser();
+            navigate('landing');
+        });
+    } else {
+        state.user = getOrCreateGuestUser();
         navigate('landing');
-    });
+    }
 }
 
 function getFriendlyAuthError(err) {
@@ -409,6 +686,7 @@ function setupUserDataListeners(uid) {
         const val = snapshot.val();
         if (val) {
             state.profile = { ...state.profile, ...val };
+            persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
             updateUserUI();
             if (state.activeView === 'dashboard') renderDashboard();
         }
@@ -418,6 +696,7 @@ function setupUserDataListeners(uid) {
         const val = snapshot.val();
         if (val) {
             state.goal = { ...state.goal, ...val };
+            persistLocalData(STORAGE_KEYS.GOAL, state.goal);
             if (state.activeView === 'dashboard') renderDashboard();
         }
     });
@@ -426,6 +705,7 @@ function setupUserDataListeners(uid) {
         const val = snapshot.val();
         if (val) {
             state.budgets = { ...state.budgets, ...val };
+            persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
             updateBudgetsUI();
             if (state.activeView === 'dashboard') renderCategoryBudgets();
         }
@@ -438,6 +718,7 @@ function setupUserDataListeners(uid) {
             Object.keys(val).forEach(id => subs.push({ id, ...val[id] }));
         }
         state.subscriptions = subs;
+        persistLocalData(STORAGE_KEYS.SUBSCRIPTIONS, state.subscriptions);
         if (state.activeView === 'dashboard') renderSubscriptions();
     });
 
@@ -448,6 +729,7 @@ function setupUserDataListeners(uid) {
             Object.keys(val).forEach(id => items.push({ id, ...val[id] }));
         }
         state.wishlist = items;
+        persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
         if (state.activeView === 'dashboard') renderWishlist();
     });
 
@@ -455,6 +737,7 @@ function setupUserDataListeners(uid) {
         const val = snapshot.val();
         if (val) {
             state.netWorth = { ...state.netWorth, ...val };
+            persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
             updateNetWorthDisplay();
         }
     });
@@ -472,8 +755,16 @@ function setupUserDataListeners(uid) {
             if (!list.some(e => e.id === item.id)) list.unshift(item);
         });
 
+        // Retain any locally-added expenses not yet reflected in cloud snapshot
+        state.expenses.forEach(localExp => {
+            if (!list.some(e => e.id === localExp.id)) {
+                list.unshift(localExp);
+            }
+        });
+
         list.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
         state.expenses = list;
+        persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
 
         if (state.activeView === 'dashboard') renderDashboard();
         if (state.activeView === 'expenses') renderExpensesTable();
@@ -501,12 +792,18 @@ function updateUserUI() {
     if (setGoalTarget) setGoalTarget.value = state.goal.target_amount || 100000;
     if (setGoalMonths) setGoalMonths.value = state.goal.target_months || 3;
     if (setEmergency) setEmergency.value = state.profile.emergency_fund_balance || 100000;
+    if (setIncome) setIncome.value = state.profile.monthly_income ? state.profile.monthly_income : '';
+    if (setGoalTarget) setGoalTarget.value = state.goal.target_amount ? state.goal.target_amount : '';
+    if (setGoalMonths) setGoalMonths.value = state.goal.target_months || 1;
+    if (setEmergency) setEmergency.value = state.profile.emergency_fund_balance ? state.profile.emergency_fund_balance : '';
 }
 
+const APP_CATEGORIES = ['Food', 'Bills', 'Transportation', 'Shopping', 'Debt', 'Investments', 'Entertainment', 'Healthcare', 'Gifts', 'Education', 'Other'];
+
 function updateBudgetsUI() {
-    Object.keys(state.budgets).forEach(cat => {
+    APP_CATEGORIES.forEach(cat => {
         const input = document.getElementById(`budget-${cat}`);
-        if (input) input.value = state.budgets[cat];
+        if (input) input.value = state.budgets[cat] ? state.budgets[cat] : '';
     });
 }
 
@@ -514,333 +811,402 @@ function updateBudgetsUI() {
 // Dashboard Computations & Mobile Hub
 // ==========================================
 function renderDashboard() {
-    const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
+            const now = new Date();
+            const currentMonth = now.getMonth();
+            const currentYear = now.getFullYear();
 
-    const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    document.getElementById('dash-current-month').textContent = `${monthNames[currentMonth]} ${currentYear}`;
+            const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+            document.getElementById('dash-current-month').textContent = `${monthNames[currentMonth]} ${currentYear}`;
 
-    let monthlyExpenses = 0;
-    let monthlyNeeds = 0;
-    let monthlyWants = 0;
-    const categoryMonthTotals = {};
+            let monthlyExpenses = 0;
+            let monthlyNeeds = 0;
+            let monthlyWants = 0;
+            const categoryMonthTotals = {};
 
-    state.expenses.forEach(exp => {
-        const d = new Date(exp.date);
-        if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
-            const amt = Number(exp.amount) || 0;
-            monthlyExpenses += amt;
-            categoryMonthTotals[exp.category] = (categoryMonthTotals[exp.category] || 0) + amt;
+            state.expenses.forEach(exp => {
+                const d = new Date(exp.date);
+                if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
+                    const amt = Number(exp.amount) || 0;
+                    monthlyExpenses += amt;
+                    categoryMonthTotals[exp.category] = (categoryMonthTotals[exp.category] || 0) + amt;
 
-            if (exp.expense_type === 'unwanted') {
-                monthlyWants += amt;
-            } else {
-                monthlyNeeds += amt;
+                    if (exp.expense_type === 'unwanted') {
+                        monthlyWants += amt;
+                    } else {
+                        monthlyNeeds += amt;
+                    }
+                }
+            });
+
+            const income = Number(state.profile.monthly_income) || 0;
+            const savings = income - monthlyExpenses;
+            const savingsRate = income > 0 ? (savings / income) * 100 : 0;
+
+            // 4 Key Stat Cards
+            document.getElementById('dash-income').textContent = `₹${income.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+            document.getElementById('dash-spent').textContent = `₹${monthlyExpenses.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+            document.getElementById('dash-savings').textContent = `₹${savings.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+            document.getElementById('dash-savings-rate').textContent = `${savingsRate.toFixed(1)}%`;
+
+            // 50/30/20 & Emergency Runway
+            render503020Rule(income, monthlyNeeds, monthlyWants, savings);
+            renderEmergencyRunway(monthlyNeeds);
+
+            // Spending Pace, Safe-to-Spend Velocity & Forecast
+            const totalDaysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
+            const daysElapsed = Math.max(now.getDate(), 1);
+            const daysRemaining = Math.max(1, totalDaysInMonth - daysElapsed + 1);
+            const dailyPace = monthlyExpenses / daysElapsed;
+            const projectedSpend = dailyPace * totalDaysInMonth;
+            const projectedSavings = income - projectedSpend;
+
+            // Remaining safe spend calculation
+            const totalMonthlyBudget = Number(state.profile.monthly_budget) || (income > 0 ? income : 50000);
+            const totalMonthlyBudget = Number(state.profile.monthly_budget) || (income > 0 ? income : 0);
+            const remainingBudget = Math.max(0, totalMonthlyBudget - monthlyExpenses);
+            const safeDailySpend = daysRemaining > 0 ? (remainingBudget / daysRemaining) : 0;
+            const safeDailySpend = (totalMonthlyBudget > 0 && daysRemaining > 0) ? (remainingBudget / daysRemaining) : 0;
+
+            document.getElementById('dash-daily-pace').textContent = dailyPace.toFixed(2);
+            document.getElementById('dash-projected-spend').textContent = `₹${projectedSpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+
+            const safeDailyEl = document.getElementById('dash-safe-daily');
+            const daysLeftEl = document.getElementById('dash-days-left');
+            if (daysLeftEl) daysLeftEl.textContent = `${daysRemaining} days left`;
+
+            const projSavingsEl = document.getElementById('dash-projected-savings');
+            const projStatusEl = document.getElementById('dash-projection-status');
+
+            if (projSavingsEl) {
+                projSavingsEl.textContent = `₹${projectedSavings.toLocaleString('en-IN', { maximumFractionDigits: 0 })} left`;
             }
-        }
-    });
 
-    const income = Number(state.profile.monthly_income) || 0;
-    const savings = income - monthlyExpenses;
-    const savingsRate = income > 0 ? (savings / income) * 100 : 0;
+            if (projStatusEl) {
+                if (monthlyExpenses > totalMonthlyBudget) {
+                    if (totalMonthlyBudget <= 0) {
+                        projStatusEl.className = 'badge bg-light text-muted fs-6 py-1 px-2 mb-1 border';
+                        projStatusEl.textContent = 'Set Monthly Income';
+                        if (safeDailyEl) {
+                            safeDailyEl.className = 'text-muted fw-bold fs-6';
+                            safeDailyEl.textContent = '₹0.00';
+                        }
+                    } else if (monthlyExpenses > totalMonthlyBudget) {
+                        projStatusEl.className = 'badge bg-danger fs-6 py-1 px-2 mb-1';
+                        projStatusEl.textContent = 'Exhausted';
+                        if (safeDailyEl) {
+                            safeDailyEl.className = 'text-danger fw-bold fs-6';
+                            safeDailyEl.textContent = '₹0.00';
+                        }
+                    } else if (dailyPace > (totalMonthlyBudget / totalDaysInMonth) * 1.15) {
+                        projStatusEl.className = 'badge bg-warning text-dark fs-6 py-1 px-2 mb-1';
+                        projStatusEl.textContent = 'Throttle Pace';
+                        if (safeDailyEl) {
+                            safeDailyEl.className = 'text-warning fw-bold fs-6';
+                            safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+                        }
+                    } else {
+                        projStatusEl.className = 'badge bg-success fs-6 py-1 px-2 mb-1';
+                        projStatusEl.textContent = 'Safe Velocity';
+                        if (safeDailyEl) {
+                            safeDailyEl.className = 'text-success fw-bold fs-6';
+                            safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+                        }
+                    }
+                }
 
-    // 4 Key Stat Cards
-    document.getElementById('dash-income').textContent = `₹${income.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-    document.getElementById('dash-spent').textContent = `₹${monthlyExpenses.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-    document.getElementById('dash-savings').textContent = `₹${savings.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-    document.getElementById('dash-savings-rate').textContent = `${savingsRate.toFixed(1)}%`;
+                // Savings Goal
+                const targetAmount = Number(state.goal.target_amount) || 100000;
+                const targetMonths = Number(state.goal.target_months) || 3;
+                const monthlyNeeded = targetAmount / targetMonths;
+                const targetAmount = Number(state.goal.target_amount) || 0;
+                const targetMonths = Number(state.goal.target_months) || 1;
 
-    // 50/30/20 & Emergency Runway
-    render503020Rule(income, monthlyNeeds, monthlyWants, savings);
-    renderEmergencyRunway(monthlyNeeds);
+                document.getElementById('dash-goal-target').textContent = `₹${targetAmount.toLocaleString('en-IN')}`;
+                document.getElementById('dash-goal-months').textContent = targetMonths;
+                document.getElementById('dash-goal-target').textContent = targetAmount > 0 ? `₹${targetAmount.toLocaleString('en-IN')}` : '₹0';
+                document.getElementById('dash-goal-months').textContent = targetAmount > 0 ? targetMonths : '0';
 
-    // Spending Pace, Safe-to-Spend Velocity & Forecast
-    const totalDaysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-    const daysElapsed = Math.max(now.getDate(), 1);
-    const daysRemaining = Math.max(1, totalDaysInMonth - daysElapsed + 1);
-    const dailyPace = monthlyExpenses / daysElapsed;
-    const projectedSpend = dailyPace * totalDaysInMonth;
-    const projectedSavings = income - projectedSpend;
+                const projectedTotalSavings = savings * targetMonths;
+                const progress = targetAmount > 0 ? Math.min(Math.max((projectedTotalSavings / targetAmount) * 100, 0), 100) : 0;
 
-    // Remaining safe spend calculation
-    const totalMonthlyBudget = Number(state.profile.monthly_budget) || (income > 0 ? income : 50000);
-    const remainingBudget = Math.max(0, totalMonthlyBudget - monthlyExpenses);
-    const safeDailySpend = daysRemaining > 0 ? (remainingBudget / daysRemaining) : 0;
+                const progressBar = document.getElementById('dash-goal-bar');
+                progressBar.style.width = `${progress.toFixed(1)}%`;
+                document.getElementById('dash-goal-percent').textContent = `${progress.toFixed(1)}%`;
+                const percentEl = document.getElementById('dash-goal-percent');
+                const adviceEl = document.getElementById('dash-goal-advice');
 
-    document.getElementById('dash-daily-pace').textContent = dailyPace.toFixed(2);
-    document.getElementById('dash-projected-spend').textContent = `₹${projectedSpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-    
-    const safeDailyEl = document.getElementById('dash-safe-daily');
-    const daysLeftEl = document.getElementById('dash-days-left');
-    if (daysLeftEl) daysLeftEl.textContent = `${daysRemaining} days left`;
+                const adviceEl = document.getElementById('dash-goal-advice');
+                if (savings >= monthlyNeeded) {
+                    adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Saving ₹${monthlyNeeded.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo needed.</span>`;
+                    if (targetAmount > 0) {
+                        const monthlyNeeded = targetAmount / targetMonths;
+                        const projectedTotalSavings = savings * targetMonths;
+                        const progress = Math.min(Math.max((projectedTotalSavings / targetAmount) * 100, 0), 100);
 
-    const projSavingsEl = document.getElementById('dash-projected-savings');
-    const projStatusEl = document.getElementById('dash-projection-status');
+                        if (progressBar) progressBar.style.width = `${progress.toFixed(1)}%`;
+                        if (percentEl) percentEl.textContent = `${progress.toFixed(1)}%`;
 
-    if (projSavingsEl) {
-        projSavingsEl.textContent = `₹${projectedSavings.toLocaleString('en-IN', { maximumFractionDigits: 0 })} left`;
-    }
+                        if (savings >= monthlyNeeded) {
+                            if (adviceEl) adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Saving ₹${monthlyNeeded.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo needed.</span>`;
+                        } else {
+                            const gap = monthlyNeeded - savings;
+                            if (adviceEl) adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>Short by ₹${gap.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo.</span>`;
+                        }
+                    } else {
+                        const gap = monthlyNeeded - savings;
+                        adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>Short by ₹${gap.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo.</span>`;
+                        if (progressBar) progressBar.style.width = `0%`;
+                        if (percentEl) percentEl.textContent = `0%`;
+                        if (adviceEl) adviceEl.innerHTML = `<span class="text-muted"><a href="#" onclick="navigate('settings'); return false;">Set a goal</a> in Settings.</span>`;
+                    }
 
-    if (projStatusEl) {
-        if (monthlyExpenses > totalMonthlyBudget) {
-            projStatusEl.className = 'badge bg-danger fs-6 py-1 px-2 mb-1';
-            projStatusEl.textContent = 'Exhausted';
-            if (safeDailyEl) {
-                safeDailyEl.className = 'text-danger fw-bold fs-6';
-                safeDailyEl.textContent = '₹0.00';
-            }
-        } else if (dailyPace > (totalMonthlyBudget / totalDaysInMonth) * 1.15) {
-            projStatusEl.className = 'badge bg-warning text-dark fs-6 py-1 px-2 mb-1';
-            projStatusEl.textContent = 'Throttle Pace';
-            if (safeDailyEl) {
-                safeDailyEl.className = 'text-warning fw-bold fs-6';
-                safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-            }
-        } else {
-            projStatusEl.className = 'badge bg-success fs-6 py-1 px-2 mb-1';
-            projStatusEl.textContent = 'Safe Velocity';
-            if (safeDailyEl) {
-                safeDailyEl.className = 'text-success fw-bold fs-6';
-                safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-            }
-        }
-    }
+                    // Sub-components
+                    renderCategoryBudgets(categoryMonthTotals);
+                    renderSubscriptions();
+                    renderWishlist();
+                    renderRecentExpensesTable();
+                    calculateLatteFactor();
+                    renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend);
+                    switchAdvisorTab(state.activeAdvisorTab);
+                }
 
-    // Savings Goal
-    const targetAmount = Number(state.goal.target_amount) || 100000;
-    const targetMonths = Number(state.goal.target_months) || 3;
-    const monthlyNeeded = targetAmount / targetMonths;
+                // 50/30/20 Rule UI
+                function render503020Rule(income, needs, wants, savings) {
+                    const badge = document.getElementById('dash-503020-badge');
+                    const advice = document.getElementById('dash-503020-advice');
 
-    document.getElementById('dash-goal-target').textContent = `₹${targetAmount.toLocaleString('en-IN')}`;
-    document.getElementById('dash-goal-months').textContent = targetMonths;
+                    if (income <= 0 && needs === 0 && wants === 0) {
+                        if (badge) {
+                            badge.className = 'badge bg-light text-muted border small';
+                            badge.textContent = 'Awaiting Income Setup';
+                        }
+                        if (advice) {
+                            advice.className = 'alert alert-info py-2 mb-3 small';
+                            advice.innerHTML = `<i class="bi bi-info-circle me-1"></i>Configure your monthly income in Settings to track your 50/30/20 cashflow split.`;
+                        }
+                        const bNeeds = document.getElementById('bar-503020-needs');
+                        const bWants = document.getElementById('bar-503020-wants');
+                        const bSavings = document.getElementById('bar-503020-savings');
+                        if (bNeeds) { bNeeds.style.width = '0%'; bNeeds.textContent = 'Needs 0%'; }
+                        if (bWants) { bWants.style.width = '0%'; bWants.textContent = 'Wants 0%'; }
+                        if (bSavings) { bSavings.style.width = '0%'; bSavings.textContent = 'Savings 0%'; }
+                        document.getElementById('stat-503020-needs').textContent = `₹0 (0.0%)`;
+                        document.getElementById('stat-503020-wants').textContent = `₹0 (0.0%)`;
+                        document.getElementById('stat-503020-savings').textContent = `₹0 (0.0%)`;
+                        return;
+                    }
 
-    const projectedTotalSavings = savings * targetMonths;
-    const progress = targetAmount > 0 ? Math.min(Math.max((projectedTotalSavings / targetAmount) * 100, 0), 100) : 0;
+                    const base = income > 0 ? income : (needs + wants + Math.max(savings, 0)) || 1;
 
-    const progressBar = document.getElementById('dash-goal-bar');
-    progressBar.style.width = `${progress.toFixed(1)}%`;
-    document.getElementById('dash-goal-percent').textContent = `${progress.toFixed(1)}%`;
+                    const needsPct = Math.min((needs / base) * 100, 100);
+                    const wantsPct = Math.min((wants / base) * 100, 100);
+                    const savingsPct = Math.max(((savings) / base) * 100, 0);
 
-    const adviceEl = document.getElementById('dash-goal-advice');
-    if (savings >= monthlyNeeded) {
-        adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-check-circle me-1"></i>Saving ₹${monthlyNeeded.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo needed.</span>`;
-    } else {
-        const gap = monthlyNeeded - savings;
-        adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-triangle me-1"></i>Short by ₹${gap.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo.</span>`;
-    }
+                    const barNeeds = document.getElementById('bar-503020-needs');
+                    const barWants = document.getElementById('bar-503020-wants');
+                    const barSavings = document.getElementById('bar-503020-savings');
 
-    // Sub-components
-    renderCategoryBudgets(categoryMonthTotals);
-    renderSubscriptions();
-    renderWishlist();
-    renderRecentExpensesTable();
-    calculateLatteFactor();
-    renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend);
-    switchAdvisorTab(state.activeAdvisorTab);
-}
+                    if (barNeeds) {
+                        barNeeds.style.width = `${needsPct.toFixed(1)}%`;
+                        barNeeds.textContent = `Needs ${needsPct.toFixed(0)}%`;
+                    }
+                    if (barWants) {
+                        barWants.style.width = `${wantsPct.toFixed(1)}%`;
+                        barWants.textContent = `Wants ${wantsPct.toFixed(0)}%`;
+                    }
+                    if (barSavings) {
+                        barSavings.style.width = `${savingsPct.toFixed(1)}%`;
+                        barSavings.textContent = `Savings ${savingsPct.toFixed(0)}%`;
+                    }
 
-// 50/30/20 Rule UI
-function render503020Rule(income, needs, wants, savings) {
-    const base = income > 0 ? income : (needs + wants + Math.max(savings, 0)) || 1;
+                    document.getElementById('stat-503020-needs').textContent = `₹${needs.toLocaleString('en-IN')} (${needsPct.toFixed(1)}%)`;
+                    document.getElementById('stat-503020-wants').textContent = `₹${wants.toLocaleString('en-IN')} (${wantsPct.toFixed(1)}%)`;
+                    document.getElementById('stat-503020-savings').textContent = `₹${Math.max(savings, 0).toLocaleString('en-IN')} (${savingsPct.toFixed(1)}%)`;
 
-    const needsPct = Math.min((needs / base) * 100, 100);
-    const wantsPct = Math.min((wants / base) * 100, 100);
-    const savingsPct = Math.max(((savings) / base) * 100, 0);
+                    const badge = document.getElementById('dash-503020-badge');
+                    const advice = document.getElementById('dash-503020-advice');
 
-    const barNeeds = document.getElementById('bar-503020-needs');
-    const barWants = document.getElementById('bar-503020-wants');
-    const barSavings = document.getElementById('bar-503020-savings');
+                    if (wantsPct > 35) {
+                        if (badge) {
+                            badge.className = 'badge bg-warning text-dark border small';
+                            badge.textContent = 'Wants Elevated (>30%)';
+                        }
+                        const excess = (wants - (base * 0.3));
+                        if (advice) {
+                            advice.className = 'alert alert-warning py-2 mb-3 small';
+                            advice.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i>Wants at ${wantsPct.toFixed(1)}% (exceeding 30% by ₹${Math.max(excess, 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}). Try trimming impulse buys.`;
+                        }
+                    } else if (savingsPct >= 20 && wantsPct <= 30) {
+                        if (badge) {
+                            badge.className = 'badge bg-success border small';
+                            badge.textContent = 'Ideal Balance 🏆';
+                        }
+                        if (advice) {
+                            advice.className = 'alert alert-success py-2 mb-3 small';
+                            advice.innerHTML = `<i class="bi bi-shield-check me-1"></i>Great cashflow! You are saving ${savingsPct.toFixed(1)}% and keeping wants under control.`;
+                        }
+                    } else {
+                        if (badge) {
+                            badge.className = 'badge bg-light text-dark border small';
+                            badge.textContent = 'Active Monitoring';
+                        }
+                        if (advice) {
+                            advice.className = 'alert alert-info py-2 mb-3 small';
+                            advice.innerHTML = `<i class="bi bi-info-circle me-1"></i>Needs: ${needsPct.toFixed(1)}% (≤ 50%) • Wants: ${wantsPct.toFixed(1)}% (≤ 30%) • Savings: ${savingsPct.toFixed(1)}% (≥ 20%).`;
+                        }
+                    }
+                }
 
-    if (barNeeds) {
-        barNeeds.style.width = `${needsPct.toFixed(1)}%`;
-        barNeeds.textContent = `Needs ${needsPct.toFixed(0)}%`;
-    }
-    if (barWants) {
-        barWants.style.width = `${wantsPct.toFixed(1)}%`;
-        barWants.textContent = `Wants ${wantsPct.toFixed(0)}%`;
-    }
-    if (barSavings) {
-        barSavings.style.width = `${savingsPct.toFixed(1)}%`;
-        barSavings.textContent = `Savings ${savingsPct.toFixed(0)}%`;
-    }
+                // Emergency Runway Shield
+                function renderEmergencyRunway(monthlyNeeds) {
+                    const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
+                    const baselineCost = Math.max(monthlyNeeds, 1000);
+                    const runwayMonths = (emergencyFund / baselineCost);
+                    const baselineCost = monthlyNeeds > 0 ? monthlyNeeds : (Number(state.profile.monthly_income) * 0.5) || 0;
+                    const runwayMonths = baselineCost > 0 ? (emergencyFund / baselineCost) : 0;
 
-    document.getElementById('stat-503020-needs').textContent = `₹${needs.toLocaleString('en-IN')} (${needsPct.toFixed(1)}%)`;
-    document.getElementById('stat-503020-wants').textContent = `₹${wants.toLocaleString('en-IN')} (${wantsPct.toFixed(1)}%)`;
-    document.getElementById('stat-503020-savings').textContent = `₹${Math.max(savings, 0).toLocaleString('en-IN')} (${savingsPct.toFixed(1)}%)`;
+                    const monthsEl = document.getElementById('dash-runway-months');
+                    const needEl = document.getElementById('dash-runway-monthly-need');
+                    const statusEl = document.getElementById('dash-runway-status');
+                    const barEl = document.getElementById('dash-runway-bar');
+                    const adviceEl = document.getElementById('dash-runway-advice');
 
-    const badge = document.getElementById('dash-503020-badge');
-    const advice = document.getElementById('dash-503020-advice');
+                    if (monthsEl) monthsEl.textContent = runwayMonths.toFixed(1);
+                    if (needEl) needEl.textContent = `₹${baselineCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo`;
+                    if (needEl) needEl.textContent = baselineCost > 0 ? `₹${baselineCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo` : '₹0/mo';
 
-    if (wantsPct > 35) {
-        if (badge) {
-            badge.className = 'badge bg-warning text-dark border small';
-            badge.textContent = 'Wants Elevated (>30%)';
-        }
-        const excess = (wants - (base * 0.3));
-        if (advice) {
-            advice.className = 'alert alert-warning py-2 mb-3 small';
-            advice.innerHTML = `<i class="bi bi-exclamation-triangle me-1"></i>Wants at ${wantsPct.toFixed(1)}% (exceeding 30% by ₹${Math.max(excess, 0).toLocaleString('en-IN', { maximumFractionDigits: 0 })}). Try trimming impulse buys.`;
-        }
-    } else if (savingsPct >= 20 && wantsPct <= 30) {
-        if (badge) {
-            badge.className = 'badge bg-success border small';
-            badge.textContent = 'Ideal Balance 🏆';
-        }
-        if (advice) {
-            advice.className = 'alert alert-success py-2 mb-3 small';
-            advice.innerHTML = `<i class="bi bi-shield-check me-1"></i>Great cashflow! You are saving ${savingsPct.toFixed(1)}% and keeping wants under control.`;
-        }
-    } else {
-        if (badge) {
-            badge.className = 'badge bg-light text-dark border small';
-            badge.textContent = 'Active Monitoring';
-        }
-        if (advice) {
-            advice.className = 'alert alert-info py-2 mb-3 small';
-            advice.innerHTML = `<i class="bi bi-info-circle me-1"></i>Needs: ${needsPct.toFixed(1)}% (≤ 50%) • Wants: ${wantsPct.toFixed(1)}% (≤ 30%) • Savings: ${savingsPct.toFixed(1)}% (≥ 20%).`;
-        }
-    }
-}
+                    const barPct = Math.min((runwayMonths / 6) * 100, 100);
+                    if (barEl) barEl.style.width = `${barPct}%`;
 
-// Emergency Runway Shield
-function renderEmergencyRunway(monthlyNeeds) {
-    const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
-    const baselineCost = Math.max(monthlyNeeds, 1000);
-    const runwayMonths = (emergencyFund / baselineCost);
+                    if (runwayMonths >= 6) {
+                        if (emergencyFund <= 0 && baselineCost <= 0) {
+                            if (statusEl) {
+                                statusEl.className = 'badge bg-light text-muted border py-1 px-2';
+                                statusEl.textContent = 'Not Configured';
+                            }
+                            if (barEl) barEl.className = 'progress-bar bg-secondary';
+                            if (adviceEl) adviceEl.innerHTML = `<span class="text-muted"><i class="bi bi-info-circle me-1"></i>Record your liquid emergency fund in Settings or tap "Update Fund".</span>`;
+                        } else if (runwayMonths >= 6) {
+                            if (statusEl) {
+                                statusEl.className = 'badge bg-success py-1 px-2';
+                                statusEl.textContent = 'Fortress Shield 🟢';
+                            }
+                            if (barEl) barEl.className = 'progress-bar bg-success';
+                            if (adviceEl) adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-shield-lock-fill me-1"></i>Optimal cushion: >6 months of living expenses secured.</span>`;
+                        } else if (runwayMonths >= 3) {
+                            if (statusEl) {
+                                statusEl.className = 'badge bg-warning text-dark py-1 px-2';
+                                statusEl.textContent = 'Good Shield 🟡';
+                            }
+                            if (barEl) barEl.className = 'progress-bar bg-warning';
+                            if (adviceEl) adviceEl.innerHTML = `<span class="text-warning text-dark"><i class="bi bi-shield-check me-1"></i>Solid runway (3-5 mo). Target: 6 mo (₹${(baselineCost * 6).toLocaleString('en-IN', { maximumFractionDigits: 0 })}).</span>`;
+                        } else {
+                            if (statusEl) {
+                                statusEl.className = 'badge bg-danger py-1 px-2';
+                                statusEl.textContent = 'High Vulnerability 🔴';
+                            }
+                            if (barEl) barEl.className = 'progress-bar bg-danger';
+                            if (adviceEl) adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-octagon me-1"></i>Under 3 months runway. Prioritize liquid emergency savings.</span>`;
+                        }
+                    }
 
-    const monthsEl = document.getElementById('dash-runway-months');
-    const needEl = document.getElementById('dash-runway-monthly-need');
-    const statusEl = document.getElementById('dash-runway-status');
-    const barEl = document.getElementById('dash-runway-bar');
-    const adviceEl = document.getElementById('dash-runway-advice');
+                    // Financial Health Score & Spending Advisor Audit
+                    function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend) {
+                        // 1. Savings Rate Score (Max 30 pts)
+                        let savingsScore = 0;
+                        if (savingsRate >= 20) savingsScore = 30;
+                        else if (savingsRate >= 10) savingsScore = Math.round(15 + ((savingsRate - 10) / 10) * 15);
+                        else if (savingsRate > 0) savingsScore = Math.round((savingsRate / 10) * 15);
+                        else savingsScore = 0;
 
-    if (monthsEl) monthsEl.textContent = runwayMonths.toFixed(1);
-    if (needEl) needEl.textContent = `₹${baselineCost.toLocaleString('en-IN', { maximumFractionDigits: 0 })}/mo`;
+                        // 2. Budget Discipline Score (Max 25 pts)
+                        let budgetScore = 25;
+                        let overBudgetCategories = [];
+                        Object.keys(state.budgets || {}).forEach(cat => {
+                            const limit = Number(state.budgets[cat]) || 0;
+                            const spent = Number(categoryMonthTotals[cat]) || 0;
+                            if (limit > 0 && spent > limit) {
+                                budgetScore = Math.max(0, budgetScore - 7);
+                                overBudgetCategories.push({ category: cat, over: spent - limit, spent, limit });
+                            }
+                        });
+                        const baseIncome = income > 0 ? income : 1;
+                        const wantsPct = (monthlyWants / baseIncome) * 100;
+                        if (wantsPct > 35) {
+                            budgetScore = Math.max(0, budgetScore - 5);
+                        }
 
-    const barPct = Math.min((runwayMonths / 6) * 100, 100);
-    if (barEl) barEl.style.width = `${barPct}%`;
+                        // 3. Emergency Runway Score (Max 25 pts)
+                        const baselineBurn = monthlyNeeds > 0 ? monthlyNeeds : (monthlyExpenses * 0.7) || (income * 0.5) || 20000;
+                        const baselineBurn = monthlyNeeds > 0 ? monthlyNeeds : (monthlyExpenses * 0.7) || (income * 0.5) || 0;
+                        const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
+                        const runwayMonths = baselineBurn > 0 ? emergencyFund / baselineBurn : 0;
+                        let runwayScore = 0;
+                        if (runwayMonths >= 6) runwayScore = 25;
+                        else if (runwayMonths >= 3) runwayScore = Math.round(15 + ((runwayMonths - 3) / 3) * 10);
+                        else if (runwayMonths >= 1) runwayScore = Math.round(5 + ((runwayMonths - 1) / 2) * 10);
+                        else runwayScore = Math.max(0, Math.round(runwayMonths * 5));
 
-    if (runwayMonths >= 6) {
-        if (statusEl) {
-            statusEl.className = 'badge bg-success py-1 px-2';
-            statusEl.textContent = 'Fortress Shield 🟢';
-        }
-        if (barEl) barEl.className = 'progress-bar bg-success';
-        if (adviceEl) adviceEl.innerHTML = `<span class="text-success"><i class="bi bi-shield-lock-fill me-1"></i>Optimal cushion: >6 months of living expenses secured.</span>`;
-    } else if (runwayMonths >= 3) {
-        if (statusEl) {
-            statusEl.className = 'badge bg-warning text-dark py-1 px-2';
-            statusEl.textContent = 'Good Shield 🟡';
-        }
-        if (barEl) barEl.className = 'progress-bar bg-warning';
-        if (adviceEl) adviceEl.innerHTML = `<span class="text-warning text-dark"><i class="bi bi-shield-check me-1"></i>Solid runway (3-5 mo). Target: 6 mo (₹${(baselineCost * 6).toLocaleString('en-IN', { maximumFractionDigits: 0 })}).</span>`;
-    } else {
-        if (statusEl) {
-            statusEl.className = 'badge bg-danger py-1 px-2';
-            statusEl.textContent = 'High Vulnerability 🔴';
-        }
-        if (barEl) barEl.className = 'progress-bar bg-danger';
-        if (adviceEl) adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-octagon me-1"></i>Under 3 months runway. Prioritize liquid emergency savings.</span>`;
-    }
-}
+                        // 4. Debt Health Score (Max 20 pts)
+                        const nw = state.netWorth || {};
+                        const totalAssets = (Number(nw.cash) || 0) + (Number(nw.stocks) || 0) + (Number(nw.epf) || 0) + (Number(nw.other) || 0);
+                        const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
+                        let debtScore = 20;
+                        if (totalAssets > 0) {
+                            const debtRatio = (totalDebts / totalAssets) * 100;
+                            if (debtRatio === 0) debtScore = 20;
+                            else if (debtRatio <= 25) debtScore = 18;
+                            else if (debtRatio <= 50) debtScore = 14;
+                            else if (debtRatio <= 80) debtScore = 8;
+                            else debtScore = 3;
+                        } else if (totalDebts > 0) {
+                            debtScore = 2;
+                        }
 
-// Financial Health Score & Spending Advisor Audit
-function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend) {
-    // 1. Savings Rate Score (Max 30 pts)
-    let savingsScore = 0;
-    if (savingsRate >= 20) savingsScore = 30;
-    else if (savingsRate >= 10) savingsScore = Math.round(15 + ((savingsRate - 10) / 10) * 15);
-    else if (savingsRate > 0) savingsScore = Math.round((savingsRate / 10) * 15);
-    else savingsScore = 0;
+                        const totalHealthScore = Math.min(100, Math.max(0, savingsScore + budgetScore + runwayScore + debtScore));
 
-    // 2. Budget Discipline Score (Max 25 pts)
-    let budgetScore = 25;
-    let overBudgetCategories = [];
-    Object.keys(state.budgets || {}).forEach(cat => {
-        const limit = Number(state.budgets[cat]) || 0;
-        const spent = Number(categoryMonthTotals[cat]) || 0;
-        if (limit > 0 && spent > limit) {
-            budgetScore = Math.max(0, budgetScore - 7);
-            overBudgetCategories.push({ category: cat, over: spent - limit, spent, limit });
-        }
-    });
-    const baseIncome = income > 0 ? income : 1;
-    const wantsPct = (monthlyWants / baseIncome) * 100;
-    if (wantsPct > 35) {
-        budgetScore = Math.max(0, budgetScore - 5);
-    }
+                        // UI Updates: Total Score & Grade
+                        const scoreNumEl = document.getElementById('health-score-number');
+                        const scoreGradeEl = document.getElementById('health-score-grade');
+                        if (scoreNumEl) scoreNumEl.textContent = totalHealthScore;
 
-    // 3. Emergency Runway Score (Max 25 pts)
-    const baselineBurn = monthlyNeeds > 0 ? monthlyNeeds : (monthlyExpenses * 0.7) || (income * 0.5) || 20000;
-    const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
-    const runwayMonths = baselineBurn > 0 ? emergencyFund / baselineBurn : 0;
-    let runwayScore = 0;
-    if (runwayMonths >= 6) runwayScore = 25;
-    else if (runwayMonths >= 3) runwayScore = Math.round(15 + ((runwayMonths - 3) / 3) * 10);
-    else if (runwayMonths >= 1) runwayScore = Math.round(5 + ((runwayMonths - 1) / 2) * 10);
-    else runwayScore = Math.max(0, Math.round(runwayMonths * 5));
+                        if (scoreGradeEl) {
+                            if (totalHealthScore >= 80) {
+                                scoreGradeEl.className = 'badge bg-success';
+                                scoreGradeEl.textContent = 'Fortress (A+)';
+                            } else if (totalHealthScore >= 65) {
+                                scoreGradeEl.className = 'badge bg-info text-white';
+                                scoreGradeEl.textContent = 'Solid (B)';
+                            } else if (totalHealthScore >= 50) {
+                                scoreGradeEl.className = 'badge bg-warning text-dark';
+                                scoreGradeEl.textContent = 'Fair (C)';
+                            } else {
+                                scoreGradeEl.className = 'badge bg-danger';
+                                scoreGradeEl.textContent = 'Vulnerable (D)';
+                            }
+                        }
 
-    // 4. Debt Health Score (Max 20 pts)
-    const nw = state.netWorth || {};
-    const totalAssets = (Number(nw.cash) || 0) + (Number(nw.stocks) || 0) + (Number(nw.epf) || 0) + (Number(nw.other) || 0);
-    const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
-    let debtScore = 20;
-    if (totalAssets > 0) {
-        const debtRatio = (totalDebts / totalAssets) * 100;
-        if (debtRatio === 0) debtScore = 20;
-        else if (debtRatio <= 25) debtScore = 18;
-        else if (debtRatio <= 50) debtScore = 14;
-        else if (debtRatio <= 80) debtScore = 8;
-        else debtScore = 3;
-    } else if (totalDebts > 0) {
-        debtScore = 2;
-    }
+                        // UI Updates: Submeter bars
+                        const setMeter = (scoreId, barId, score, max) => {
+                            const sEl = document.getElementById(scoreId);
+                            const bEl = document.getElementById(barId);
+                            if (sEl) sEl.textContent = `${score}/${max}`;
+                            if (bEl) bEl.style.width = `${Math.min(100, Math.max(0, (score / max) * 100))}%`;
+                        };
 
-    const totalHealthScore = Math.min(100, Math.max(0, savingsScore + budgetScore + runwayScore + debtScore));
+                        setMeter('health-score-savings', 'health-bar-savings', savingsScore, 30);
+                        setMeter('health-score-budget', 'health-bar-budget', budgetScore, 25);
+                        setMeter('health-score-runway', 'health-bar-runway', runwayScore, 25);
+                        setMeter('health-score-debt', 'health-bar-debt', debtScore, 20);
 
-    // UI Updates: Total Score & Grade
-    const scoreNumEl = document.getElementById('health-score-number');
-    const scoreGradeEl = document.getElementById('health-score-grade');
-    if (scoreNumEl) scoreNumEl.textContent = totalHealthScore;
+                        // 5. Dynamic Personalized Action Plan
+                        const actionsListEl = document.getElementById('health-actions-list');
+                        if (actionsListEl) {
+                            const actions = [];
 
-    if (scoreGradeEl) {
-        if (totalHealthScore >= 80) {
-            scoreGradeEl.className = 'badge bg-success';
-            scoreGradeEl.textContent = 'Fortress (A+)';
-        } else if (totalHealthScore >= 65) {
-            scoreGradeEl.className = 'badge bg-info text-white';
-            scoreGradeEl.textContent = 'Solid (B)';
-        } else if (totalHealthScore >= 50) {
-            scoreGradeEl.className = 'badge bg-warning text-dark';
-            scoreGradeEl.textContent = 'Fair (C)';
-        } else {
-            scoreGradeEl.className = 'badge bg-danger';
-            scoreGradeEl.textContent = 'Vulnerable (D)';
-        }
-    }
-
-    // UI Updates: Submeter bars
-    const setMeter = (scoreId, barId, score, max) => {
-        const sEl = document.getElementById(scoreId);
-        const bEl = document.getElementById(barId);
-        if (sEl) sEl.textContent = `${score}/${max}`;
-        if (bEl) bEl.style.width = `${Math.min(100, Math.max(0, (score / max) * 100))}%`;
-    };
-
-    setMeter('health-score-savings', 'health-bar-savings', savingsScore, 30);
-    setMeter('health-score-budget', 'health-bar-budget', budgetScore, 25);
-    setMeter('health-score-runway', 'health-bar-runway', runwayScore, 25);
-    setMeter('health-score-debt', 'health-bar-debt', debtScore, 20);
-
-    // 5. Dynamic Personalized Action Plan
-    const actionsListEl = document.getElementById('health-actions-list');
-    if (actionsListEl) {
-        const actions = [];
-
-        if (overBudgetCategories.length > 0) {
-            const firstOver = overBudgetCategories[0];
-            actions.push(`
+                            if (overBudgetCategories.length > 0) {
+                                const firstOver = overBudgetCategories[0];
+                                actions.push(`
                 <div class="d-flex align-items-start gap-2 p-2 border border-danger rounded bg-white">
                     <i class="bi bi-exclamation-octagon-fill text-danger fs-5 mt-n1 flex-shrink-0"></i>
                     <div class="min-w-0">
@@ -851,10 +1217,10 @@ function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthl
                     </div>
                 </div>
             `);
-        }
+                            }
 
-        if (safeDailySpend <= 100 && monthlyExpenses > 0) {
-            actions.push(`
+                            if (safeDailySpend <= 100 && monthlyExpenses > 0) {
+                                actions.push(`
                 <div class="d-flex align-items-start gap-2 p-2 border border-warning rounded bg-white">
                     <i class="bi bi-speedometer text-warning fs-5 mt-n1 flex-shrink-0"></i>
                     <div class="min-w-0">
@@ -865,11 +1231,11 @@ function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthl
                     </div>
                 </div>
             `);
-        }
+                            }
 
-        if (wantsPct > 35) {
-            const excess = monthlyWants - (baseIncome * 0.3);
-            actions.push(`
+                            if (wantsPct > 35) {
+                                const excess = monthlyWants - (baseIncome * 0.3);
+                                actions.push(`
                 <div class="d-flex align-items-start gap-2 p-2 border border-primary rounded bg-white">
                     <i class="bi bi-hourglass-split text-primary fs-5 mt-n1 flex-shrink-0"></i>
                     <div class="min-w-0">
@@ -880,10 +1246,10 @@ function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthl
                     </div>
                 </div>
             `);
-        }
+                            }
 
-        if (runwayMonths < 3) {
-            actions.push(`
+                            if (runwayMonths < 3) {
+                                actions.push(`
                 <div class="d-flex align-items-start gap-2 p-2 border rounded bg-white">
                     <i class="bi bi-shield-exclamation text-danger fs-5 mt-n1 flex-shrink-0"></i>
                     <div class="min-w-0">
@@ -894,10 +1260,10 @@ function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthl
                     </div>
                 </div>
             `);
-        }
+                            }
 
-        if (actions.length < 3) {
-            actions.push(`
+                            if (actions.length < 3) {
+                                actions.push(`
                 <div class="d-flex align-items-start gap-2 p-2 border rounded bg-white">
                     <i class="bi bi-check-circle-fill text-success fs-5 mt-n1 flex-shrink-0"></i>
                     <div class="min-w-0">
@@ -908,104 +1274,111 @@ function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthl
                     </div>
                 </div>
             `);
-        }
+                            }
 
-        actionsListEl.innerHTML = actions.slice(0, 3).join('');
-    }
+                            actionsListEl.innerHTML = actions.slice(0, 3).join('');
+                        }
 
-    // 6. Spending Leakage & Anomaly Detector
-    const leakageEl = document.getElementById('health-leakage-box');
-    if (leakageEl) {
-        let weekendSpend = 0;
-        let weekdaySpend = 0;
-        const now = new Date();
-        const currentMonth = now.getMonth();
-        const currentYear = now.getFullYear();
+                        // 6. Spending Leakage & Anomaly Detector
+                        const leakageEl = document.getElementById('health-leakage-box');
+                        if (leakageEl) {
+                            let weekendSpend = 0;
+                            let weekdaySpend = 0;
+                            const now = new Date();
+                            const currentMonth = now.getMonth();
+                            const currentYear = now.getFullYear();
 
-        state.expenses.forEach(exp => {
-            const d = new Date(exp.date);
-            if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
-                const day = d.getDay();
-                const amt = Number(exp.amount) || 0;
-                if (day === 0 || day === 6) weekendSpend += amt;
-                else weekdaySpend += amt;
-            }
-        });
+                            state.expenses.forEach(exp => {
+                                const d = new Date(exp.date);
+                                if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
+                                    const day = d.getDay();
+                                    const amt = Number(exp.amount) || 0;
+                                    if (day === 0 || day === 6) weekendSpend += amt;
+                                    else weekdaySpend += amt;
+                                }
+                            });
 
-        const totalTracked = weekendSpend + weekdaySpend;
-        const weekendPct = totalTracked > 0 ? Math.round((weekendSpend / totalTracked) * 100) : 0;
-        
-        let anomalyMsg = '';
-        if (weekendPct >= 45) {
-            anomalyMsg = `<i class="bi bi-exclamation-triangle text-warning me-1"></i><strong>Weekend Leakage:</strong> ${weekendPct}% of monthly expenses occurred on weekends (Sat-Sun). Watch out for impulse dining and leisure leakage.`;
-        } else if (monthlyWants > 0 && (monthlyWants / (monthlyExpenses || 1)) > 0.4) {
-            anomalyMsg = `<i class="bi bi-exclamation-octagon text-danger me-1"></i><strong>Avoidable Spend Alert:</strong> Non-essential items make up ${Math.round((monthlyWants / (monthlyExpenses || 1)) * 100)}% of your expenses this month.`;
-        } else {
-            anomalyMsg = `<i class="bi bi-shield-check text-success me-1"></i><strong>Balanced Spending Pattern:</strong> Weekend vs weekday expenditure is well-proportioned (${weekendPct}% weekend). No anomalous spikes detected.`;
-        }
+                            const totalTracked = weekendSpend + weekdaySpend;
+                            const weekendPct = totalTracked > 0 ? Math.round((weekendSpend / totalTracked) * 100) : 0;
 
-        leakageEl.innerHTML = anomalyMsg;
-    }
-}
+                            let anomalyMsg = '';
+                            if (weekendPct >= 45) {
+                                anomalyMsg = `<i class="bi bi-exclamation-triangle text-warning me-1"></i><strong>Weekend Leakage:</strong> ${weekendPct}% of monthly expenses occurred on weekends (Sat-Sun). Watch out for impulse dining and leisure leakage.`;
+                            } else if (monthlyWants > 0 && (monthlyWants / (monthlyExpenses || 1)) > 0.4) {
+                                anomalyMsg = `<i class="bi bi-exclamation-octagon text-danger me-1"></i><strong>Avoidable Spend Alert:</strong> Non-essential items make up ${Math.round((monthlyWants / (monthlyExpenses || 1)) * 100)}% of your expenses this month.`;
+                            } else {
+                                anomalyMsg = `<i class="bi bi-shield-check text-success me-1"></i><strong>Balanced Spending Pattern:</strong> Weekend vs weekday expenditure is well-proportioned (${weekendPct}% weekend). No anomalous spikes detected.`;
+                            }
 
-function showQuickEmergencyModal() {
-    const input = document.getElementById('quick-emergency-input');
-    if (input) input.value = state.profile.emergency_fund_balance || 100000;
-    const modalEl = document.getElementById('emergencyModal');
-    if (modalEl) new bootstrap.Modal(modalEl).show();
-}
+                            leakageEl.innerHTML = anomalyMsg;
+                        }
+                    }
 
-async function handleQuickEmergencySave(e) {
-    e.preventDefault();
-    if (!state.user) return;
-    const val = parseFloat(document.getElementById('quick-emergency-input').value) || 0;
+                    function showQuickEmergencyModal() {
+                        const input = document.getElementById('quick-emergency-input');
+                        if (input) input.value = state.profile.emergency_fund_balance || 100000;
+                        if (input) input.value = state.profile.emergency_fund_balance ? state.profile.emergency_fund_balance : '';
+                        const modalEl = document.getElementById('emergencyModal');
+                        if (modalEl) new bootstrap.Modal(modalEl).show();
+                    }
 
-    try {
-        await db.ref(`users/${state.user.uid}/profile/emergency_fund_balance`).set(val);
-        state.profile.emergency_fund_balance = val;
+                    async function handleQuickEmergencySave(e) {
+                        e.preventDefault();
+                        if (!state.user) state.user = getOrCreateGuestUser();
+                        const val = parseFloat(document.getElementById('quick-emergency-input').value) || 0;
 
-        const modalEl = document.getElementById('emergencyModal');
-        const modal = bootstrap.Modal.getInstance(modalEl);
-        if (modal) modal.hide();
+                        state.profile.emergency_fund_balance = val;
+                        persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
 
-        renderDashboard();
-        showToast("Emergency fund updated!", "success");
-    } catch (err) {
-        showToast(err.message, "danger");
-    }
-}
+                        const modalEl = document.getElementById('emergencyModal');
+                        if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                            const modal = bootstrap.Modal.getInstance(modalEl);
+                            if (modal) modal.hide();
+                        }
 
-// 48-Hour Wishlist
-function renderWishlist() {
-    const container = document.getElementById('dash-wishlist-container');
-    const savedEl = document.getElementById('dash-wishlist-saved');
-    if (!container) return;
+                        renderDashboard();
+                        showToast("Emergency fund updated!", "success");
 
-    if (savedEl) {
-        savedEl.textContent = `₹${Number(state.profile.saved_by_control || 0).toLocaleString('en-IN')}`;
-    }
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/profile/emergency_fund_balance`).set(val);
+                            } catch (err) {
+                                console.warn("Cloud emergency fund save failed:", err);
+                            }
+                        }
+                    }
 
-    const activeItems = (state.wishlist || []).filter(item => item.status === 'cooling');
+                    // 48-Hour Wishlist
+                    function renderWishlist() {
+                        const container = document.getElementById('dash-wishlist-container');
+                        const savedEl = document.getElementById('dash-wishlist-saved');
+                        if (!container) return;
 
-    if (activeItems.length === 0) {
-        container.innerHTML = `
+                        if (savedEl) {
+                            savedEl.textContent = `₹${Number(state.profile.saved_by_control || 0).toLocaleString('en-IN')}`;
+                        }
+
+                        const activeItems = (state.wishlist || []).filter(item => item.status === 'cooling');
+
+                        if (activeItems.length === 0) {
+                            container.innerHTML = `
             <div class="col-12 text-center text-muted py-3 small">
                 No impulse purchases paused right now. When tempted by a non-essential item, tap "Pause Buy"!
             </div>
         `;
-        return;
-    }
+                            return;
+                        }
 
-    const now = Date.now();
+                        const now = Date.now();
 
-    container.innerHTML = activeItems.map(item => {
-        const addedTime = new Date(item.addedAt).getTime();
-        const diffMs = (addedTime + (48 * 60 * 60 * 1000)) - now;
-        const hoursLeft = Math.max(Math.floor(diffMs / (1000 * 60 * 60)), 0);
-        const minsLeft = Math.max(Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60)), 0);
-        const isTimerDone = diffMs <= 0;
+                        container.innerHTML = activeItems.map(item => {
+                            const addedTime = new Date(item.addedAt).getTime();
+                            const diffMs = (addedTime + (48 * 60 * 60 * 1000)) - now;
+                            const hoursLeft = Math.max(Math.floor(diffMs / (1000 * 60 * 60)), 0);
+                            const minsLeft = Math.max(Math.floor((diffMs % (1000 * 60 * 60)) / (1000 * 60)), 0);
+                            const isTimerDone = diffMs <= 0;
 
-        return `
+                            return `
             <div class="col-md-6">
                 <div class="p-2 border rounded shadow-sm bg-white">
                     <div class="d-flex justify-content-between align-items-start mb-1">
@@ -1015,10 +1388,10 @@ function renderWishlist() {
                             <div class="text-primary fw-bold small">₹${Number(item.price).toLocaleString('en-IN')}</div>
                         </div>
                         <div class="text-end">
-                            ${isTimerDone ? 
-                                '<span class="badge bg-success" style="font-size: 0.65rem;">Ready</span>' : 
-                                `<span class="badge bg-warning text-dark" style="font-size: 0.65rem;"><i class="bi bi-hourglass-split me-1"></i>${hoursLeft}h ${minsLeft}m</span>`
-                            }
+                            ${isTimerDone ?
+                                    '<span class="badge bg-success" style="font-size: 0.65rem;">Ready</span>' :
+                                    `<span class="badge bg-warning text-dark" style="font-size: 0.65rem;"><i class="bi bi-hourglass-split me-1"></i>${hoursLeft}h ${minsLeft}m</span>`
+                                }
                         </div>
                     </div>
                     <div class="d-flex gap-1 mt-2">
@@ -1035,204 +1408,257 @@ function renderWishlist() {
                 </div>
             </div>
         `;
-    }).join('');
-}
+                        }).join('');
+                    }
 
-function showAddWishlistModal() {
-    const modalEl = document.getElementById('wishlistModal');
-    if (modalEl) new bootstrap.Modal(modalEl).show();
-}
+                    function showAddWishlistModal() {
+                        const modalEl = document.getElementById('wishlistModal');
+                        if (modalEl) new bootstrap.Modal(modalEl).show();
+                    }
 
-async function handleSaveWishlist(e) {
-    e.preventDefault();
-    if (!state.user) return;
+                    async function handleSaveWishlist(e) {
+                        e.preventDefault();
+                        if (!state.user) state.user = getOrCreateGuestUser();
 
-    const name = document.getElementById('wishlist-name').value.trim();
-    const price = parseFloat(document.getElementById('wishlist-price').value);
-    const category = document.getElementById('wishlist-category').value;
+                        const name = document.getElementById('wishlist-name').value.trim();
+                        const price = parseFloat(document.getElementById('wishlist-price').value);
+                        const category = document.getElementById('wishlist-category').value;
 
-    if (!name || !price) {
-        showToast("Please enter valid details.", "warning");
-        return;
-    }
+                        if (!name || isNaN(price) || price <= 0) {
+                            showToast("Please enter valid details.", "warning");
+                            return;
+                        }
 
-    try {
-        await db.ref(`users/${state.user.uid}/wishlist`).push({
-            name,
-            price,
-            category,
-            addedAt: new Date().toISOString(),
-            status: 'cooling'
-        });
+                        const id = 'wish_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+                        const wishItem = {
+                            id,
+                            name,
+                            price,
+                            category,
+                            addedAt: new Date().toISOString(),
+                            status: 'cooling'
+                        };
 
-        const modalEl = document.getElementById('wishlistModal');
-        const modal = bootstrap.Modal.getInstance(modalEl);
-        if (modal) modal.hide();
+                        state.wishlist.unshift(wishItem);
+                        persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
 
-        document.getElementById('wishlist-name').value = '';
-        document.getElementById('wishlist-price').value = '';
-        showToast("Added to 48-Hour Cooling Wishlist!", "info");
-    } catch (err) {
-        showToast(err.message, "danger");
-    }
-}
+                        const modalEl = document.getElementById('wishlistModal');
+                        if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                            const modal = bootstrap.Modal.getInstance(modalEl);
+                            if (modal) modal.hide();
+                        }
 
-async function skipWishlistItem(id, price) {
-    if (!state.user) return;
-    try {
-        await db.ref(`users/${state.user.uid}/wishlist/${id}`).remove();
-        const newTotal = (Number(state.profile.saved_by_control) || 0) + Number(price);
-        await db.ref(`users/${state.user.uid}/profile/saved_by_control`).set(newTotal);
-        state.profile.saved_by_control = newTotal;
-        renderWishlist();
-        showToast(`🎉 You saved ₹${price.toLocaleString('en-IN')} by skipping an impulse buy!`, "success");
-    } catch (err) {
-        showToast(err.message, "danger");
-    }
-}
+                        document.getElementById('wishlist-name').value = '';
+                        document.getElementById('wishlist-price').value = '';
+                        renderWishlist();
+                        showToast("Added to 48-Hour Cooling Wishlist!", "info");
 
-async function buyWishlistItem(id, price, name, category) {
-    if (!state.user) return;
-    try {
-        await db.ref(`users/${state.user.uid}/wishlist/${id}`).remove();
-        quickAddExpense(price, category, 'unwanted', name);
-        showToast("Item logged as an expense.", "info");
-    } catch (err) {
-        showToast(err.message, "danger");
-    }
-}
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/wishlist/${id}`).set(wishItem);
+                            } catch (err) {
+                                console.warn("Cloud wishlist save failed:", err);
+                            }
+                        }
+                    }
 
-function deleteWishlistItem(id) {
-    if (!confirm("Remove this item from wishlist?")) return;
-    db.ref(`users/${state.user.uid}/wishlist/${id}`).remove()
-        .then(() => showToast("Removed.", "info"))
-        .catch(err => showToast(err.message, "danger"));
-}
+                    async function skipWishlistItem(id, price) {
+                        if (!state.user) state.user = getOrCreateGuestUser();
 
-// "Latte Factor" Calculator
-function calculateLatteFactor() {
-    const amountInput = document.getElementById('calc-amount');
-    const freqInput = document.getElementById('calc-frequency');
-    if (!amountInput || !freqInput) return;
+                        const idx = state.wishlist.findIndex(item => item.id === id);
+                        if (idx !== -1) {
+                            state.wishlist.splice(idx, 1);
+                            persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
+                        }
 
-    const amt = parseFloat(amountInput.value) || 0;
-    const freq = freqInput.value;
+                        const newTotal = (Number(state.profile.saved_by_control) || 0) + Number(price);
+                        state.profile.saved_by_control = newTotal;
+                        persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
 
-    let monthly = 0;
-    if (freq === 'daily') {
-        monthly = amt * 30.416;
-    } else if (freq === 'weekly') {
-        monthly = amt * 4.333;
-    } else {
-        monthly = amt;
-    }
+                        renderWishlist();
+                        showToast(`🎉 You saved ₹${Number(price).toLocaleString('en-IN')} by skipping an impulse buy!`, "success");
 
-    const yearly = monthly * 12;
-    const r = 0.01; // 12% annual = 1% monthly
-    const fv5 = monthly * (((Math.pow(1 + r, 60) - 1) / r) * (1 + r));
-    const fv10 = monthly * (((Math.pow(1 + r, 120) - 1) / r) * (1 + r));
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/wishlist/${id}`).remove();
+                                await db.ref(`users/${state.user.uid}/profile/saved_by_control`).set(newTotal);
+                            } catch (err) {
+                                console.warn("Cloud skip wishlist failed:", err);
+                            }
+                        }
+                    }
 
-    document.getElementById('calc-res-monthly').textContent = `₹${monthly.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-    document.getElementById('calc-res-yearly').textContent = `₹${yearly.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-    document.getElementById('calc-res-5yr').textContent = `₹${fv5.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-    document.getElementById('calc-res-10yr').textContent = `₹${fv10.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
-}
+                    async function buyWishlistItem(id, price, name, category) {
+                        if (!state.user) state.user = getOrCreateGuestUser();
 
-function setLattePreset(amount, freq) {
-    const amountInput = document.getElementById('calc-amount');
-    const freqInput = document.getElementById('calc-frequency');
-    if (amountInput) amountInput.value = amount;
-    if (freqInput) freqInput.value = freq;
-    calculateLatteFactor();
-}
+                        const idx = state.wishlist.findIndex(item => item.id === id);
+                        if (idx !== -1) {
+                            state.wishlist.splice(idx, 1);
+                            persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
+                        }
 
-// Net Worth Tracker
-function updateNetWorthDisplay() {
-    const nw = state.netWorth || {};
-    const totalAssets = (Number(nw.cash) || 0) + (Number(nw.stocks) || 0) + (Number(nw.epf) || 0) + (Number(nw.other) || 0);
-    const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
-    const netWorth = totalAssets - totalDebts;
+                        renderWishlist();
+                        quickAddExpense(price, category, 'unwanted', name);
+                        showToast("Item logged as an expense.", "info");
 
-    const navPill = document.getElementById('nav-networth-val');
-    if (navPill) navPill.textContent = `₹${netWorth.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/wishlist/${id}`).remove();
+                            } catch (err) {
+                                console.warn("Cloud remove wishlist item failed:", err);
+                            }
+                        }
+                    }
 
-    const repNW = document.getElementById('rep-networth-display');
-    const repAssets = document.getElementById('rep-assets-display');
-    const repDebts = document.getElementById('rep-liabilities-display');
+                    function deleteWishlistItem(id) {
+                        if (!confirm("Remove this item from wishlist?")) return;
+                        if (!state.user) state.user = getOrCreateGuestUser();
 
-    if (repNW) repNW.textContent = `₹${netWorth.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-    if (repAssets) repAssets.textContent = `₹${totalAssets.toLocaleString('en-IN')}`;
-    if (repDebts) repDebts.textContent = `₹${totalDebts.toLocaleString('en-IN')}`;
-}
+                        const idx = state.wishlist.findIndex(item => item.id === id);
+                        if (idx !== -1) {
+                            state.wishlist.splice(idx, 1);
+                            persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
+                        }
 
-function showNetWorthModal() {
-    const nw = state.netWorth || {};
-    document.getElementById('nw-asset-cash').value = nw.cash || '';
-    document.getElementById('nw-asset-stocks').value = nw.stocks || '';
-    document.getElementById('nw-asset-epf').value = nw.epf || '';
-    document.getElementById('nw-asset-other').value = nw.other || '';
-    document.getElementById('nw-debt-cards').value = nw.cards || '';
-    document.getElementById('nw-debt-personal').value = nw.personal || '';
-    document.getElementById('nw-debt-vehicle').value = nw.vehicle || '';
-    document.getElementById('nw-debt-home').value = nw.home || '';
+                        renderWishlist();
+                        showToast("Removed from wishlist.", "info");
 
-    const modalEl = document.getElementById('netWorthModal');
-    if (modalEl) new bootstrap.Modal(modalEl).show();
-}
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            db.ref(`users/${state.user.uid}/wishlist/${id}`).remove()
+                                .catch(err => console.warn("Cloud wishlist delete failed:", err));
+                        }
+                    }
 
-async function handleSaveNetWorth(e) {
-    e.preventDefault();
-    if (!state.user) return;
+                    // "Latte Factor" Calculator
+                    function calculateLatteFactor() {
+                        const amountInput = document.getElementById('calc-amount');
+                        const freqInput = document.getElementById('calc-frequency');
+                        if (!amountInput || !freqInput) return;
 
-    const updatedNW = {
-        cash: parseFloat(document.getElementById('nw-asset-cash').value) || 0,
-        stocks: parseFloat(document.getElementById('nw-asset-stocks').value) || 0,
-        epf: parseFloat(document.getElementById('nw-asset-epf').value) || 0,
-        other: parseFloat(document.getElementById('nw-asset-other').value) || 0,
-        cards: parseFloat(document.getElementById('nw-debt-cards').value) || 0,
-        personal: parseFloat(document.getElementById('nw-debt-personal').value) || 0,
-        vehicle: parseFloat(document.getElementById('nw-debt-vehicle').value) || 0,
-        home: parseFloat(document.getElementById('nw-debt-home').value) || 0,
-        updatedAt: new Date().toISOString()
-    };
+                        const amt = parseFloat(amountInput.value) || 0;
+                        const freq = freqInput.value;
 
-    try {
-        await db.ref(`users/${state.user.uid}/net_worth`).set(updatedNW);
-        state.netWorth = updatedNW;
+                        let monthly = 0;
+                        if (freq === 'daily') {
+                            monthly = amt * 30.416;
+                        } else if (freq === 'weekly') {
+                            monthly = amt * 4.333;
+                        } else {
+                            monthly = amt;
+                        }
 
-        const modalEl = document.getElementById('netWorthModal');
-        const modal = bootstrap.Modal.getInstance(modalEl);
-        if (modal) modal.hide();
+                        const yearly = monthly * 12;
+                        const r = 0.01; // 12% annual = 1% monthly
+                        const fv5 = monthly * (((Math.pow(1 + r, 60) - 1) / r) * (1 + r));
+                        const fv10 = monthly * (((Math.pow(1 + r, 120) - 1) / r) * (1 + r));
 
-        updateNetWorthDisplay();
-        showToast("Net Worth saved!", "success");
-    } catch (err) {
-        showToast(err.message, "danger");
-    }
-}
+                        document.getElementById('calc-res-monthly').textContent = `₹${monthly.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+                        document.getElementById('calc-res-yearly').textContent = `₹${yearly.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+                        document.getElementById('calc-res-5yr').textContent = `₹${fv5.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+                        document.getElementById('calc-res-10yr').textContent = `₹${fv10.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+                    }
 
-// Category Budgets on Dashboard
-function renderCategoryBudgets(currentMonthTotals = {}) {
-    const container = document.getElementById('dash-category-budgets');
-    if (!container) return;
+                    function setLattePreset(amount, freq) {
+                        const amountInput = document.getElementById('calc-amount');
+                        const freqInput = document.getElementById('calc-frequency');
+                        if (amountInput) amountInput.value = amount;
+                        if (freqInput) freqInput.value = freq;
+                        calculateLatteFactor();
+                    }
 
-    const categories = Object.keys(state.budgets);
-    if (categories.length === 0) {
-        container.innerHTML = `<div class="col-12 text-center text-muted py-2 small">No limits configured.</div>`;
-        return;
-    }
+                    // Net Worth Tracker
+                    function updateNetWorthDisplay() {
+                        const nw = state.netWorth || {};
+                        const totalAssets = (Number(nw.cash) || 0) + (Number(nw.stocks) || 0) + (Number(nw.epf) || 0) + (Number(nw.other) || 0);
+                        const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
+                        const netWorth = totalAssets - totalDebts;
 
-    container.innerHTML = categories.map(cat => {
-        const limit = Number(state.budgets[cat]) || 0;
-        const spent = Number(currentMonthTotals[cat]) || 0;
-        const pct = limit > 0 ? Math.min((spent / limit) * 100, 100) : 0;
-        const isExceeded = spent > limit && limit > 0;
+                        const navPill = document.getElementById('nav-networth-val');
+                        if (navPill) navPill.textContent = `₹${netWorth.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
 
-        let barClass = 'bg-success';
-        if (pct > 75) barClass = 'bg-warning';
-        if (pct >= 90 || isExceeded) barClass = 'bg-danger';
+                        const repNW = document.getElementById('rep-networth-display');
+                        const repAssets = document.getElementById('rep-assets-display');
+                        const repDebts = document.getElementById('rep-liabilities-display');
 
-        return `
+                        if (repNW) repNW.textContent = `₹${netWorth.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+                        if (repAssets) repAssets.textContent = `₹${totalAssets.toLocaleString('en-IN')}`;
+                        if (repDebts) repDebts.textContent = `₹${totalDebts.toLocaleString('en-IN')}`;
+                    }
+
+                    function showNetWorthModal() {
+                        const nw = state.netWorth || {};
+                        document.getElementById('nw-asset-cash').value = nw.cash || '';
+                        document.getElementById('nw-asset-stocks').value = nw.stocks || '';
+                        document.getElementById('nw-asset-epf').value = nw.epf || '';
+                        document.getElementById('nw-asset-other').value = nw.other || '';
+                        document.getElementById('nw-debt-cards').value = nw.cards || '';
+                        document.getElementById('nw-debt-personal').value = nw.personal || '';
+                        document.getElementById('nw-debt-vehicle').value = nw.vehicle || '';
+                        document.getElementById('nw-debt-home').value = nw.home || '';
+
+                        const modalEl = document.getElementById('netWorthModal');
+                        if (modalEl) new bootstrap.Modal(modalEl).show();
+                    }
+
+                    async function handleSaveNetWorth(e) {
+                        e.preventDefault();
+                        if (!state.user) state.user = getOrCreateGuestUser();
+
+                        const updatedNW = {
+                            cash: parseFloat(document.getElementById('nw-asset-cash').value) || 0,
+                            stocks: parseFloat(document.getElementById('nw-asset-stocks').value) || 0,
+                            epf: parseFloat(document.getElementById('nw-asset-epf').value) || 0,
+                            other: parseFloat(document.getElementById('nw-asset-other').value) || 0,
+                            cards: parseFloat(document.getElementById('nw-debt-cards').value) || 0,
+                            personal: parseFloat(document.getElementById('nw-debt-personal').value) || 0,
+                            vehicle: parseFloat(document.getElementById('nw-debt-vehicle').value) || 0,
+                            home: parseFloat(document.getElementById('nw-debt-home').value) || 0,
+                            updatedAt: new Date().toISOString()
+                        };
+
+                        state.netWorth = updatedNW;
+                        persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
+
+                        const modalEl = document.getElementById('netWorthModal');
+                        if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                            const modal = bootstrap.Modal.getInstance(modalEl);
+                            if (modal) modal.hide();
+                        }
+
+                        updateNetWorthDisplay();
+                        showToast("Net Worth saved!", "success");
+
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/net_worth`).set(updatedNW);
+                            } catch (err) {
+                                console.warn("Cloud net worth save failed:", err);
+                            }
+                        }
+                    }
+
+                    // Category Budgets on Dashboard
+                    function renderCategoryBudgets(currentMonthTotals = {}) {
+                        const container = document.getElementById('dash-category-budgets');
+                        if (!container) return;
+
+                        const categories = Object.keys(state.budgets);
+                        if (categories.length === 0) {
+                            container.innerHTML = `<div class="col-12 text-center text-muted py-2 small">No limits configured.</div>`;
+                            return;
+                        }
+
+                        container.innerHTML = categories.map(cat => {
+                            const limit = Number(state.budgets[cat]) || 0;
+                            const spent = Number(currentMonthTotals[cat]) || 0;
+                            const pct = limit > 0 ? Math.min((spent / limit) * 100, 100) : 0;
+                            const isExceeded = spent > limit && limit > 0;
+
+                            let barClass = 'bg-success';
+                            if (pct > 75) barClass = 'bg-warning';
+                            if (pct >= 90 || isExceeded) barClass = 'bg-danger';
+
+                            return `
             <div class="col-6 col-md-4">
                 <div class="p-2 border rounded bg-white">
                     <div class="d-flex justify-content-between align-items-center mb-1" style="font-size: 0.75rem;">
@@ -1246,35 +1672,35 @@ function renderCategoryBudgets(currentMonthTotals = {}) {
                 </div>
             </div>
         `;
-    }).join('');
-}
+                        }).join('');
+                    }
 
-// Subscriptions List on Dashboard
-function renderSubscriptions() {
-    const container = document.getElementById('dash-subscriptions-list');
-    const totalEl = document.getElementById('dash-sub-total');
-    if (!container) return;
+                    // Subscriptions List on Dashboard
+                    function renderSubscriptions() {
+                        const container = document.getElementById('dash-subscriptions-list');
+                        const totalEl = document.getElementById('dash-sub-total');
+                        if (!container) return;
 
-    const subs = state.subscriptions || [];
-    const totalCommitment = subs.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    if (totalEl) totalEl.textContent = `₹${totalCommitment.toLocaleString('en-IN')}`;
+                        const subs = state.subscriptions || [];
+                        const totalCommitment = subs.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+                        if (totalEl) totalEl.textContent = `₹${totalCommitment.toLocaleString('en-IN')}`;
 
-    if (subs.length === 0) {
-        container.innerHTML = `
+                        if (subs.length === 0) {
+                            container.innerHTML = `
             <div class="col-12 text-center text-muted py-2 small">
                 No recurring subscriptions saved yet. Track Netflix, WiFi, Rent, and Gym with 1-click expense logging.
             </div>
         `;
-        return;
-    }
+                            return;
+                        }
 
-    const todayDate = new Date().getDate();
+                        const todayDate = new Date().getDate();
 
-    container.innerHTML = subs.map(sub => {
-        const dueDay = Number(sub.due_day) || 1;
-        const daysLeft = dueDay >= todayDate ? dueDay - todayDate : (30 - todayDate + dueDay);
+                        container.innerHTML = subs.map(sub => {
+                            const dueDay = Number(sub.due_day) || 1;
+                            const daysLeft = dueDay >= todayDate ? dueDay - todayDate : (30 - todayDate + dueDay);
 
-        return `
+                            return `
             <div class="col-md-6">
                 <div class="p-2 border rounded d-flex justify-content-between align-items-center bg-white">
                     <div class="min-w-0">
@@ -1292,86 +1718,110 @@ function renderSubscriptions() {
                 </div>
             </div>
         `;
-    }).join('');
-}
+                        }).join('');
+                    }
 
-function showAddSubscriptionModal() {
-    const modalEl = document.getElementById('subscriptionModal');
-    if (modalEl) new bootstrap.Modal(modalEl).show();
-}
+                    function showAddSubscriptionModal() {
+                        const modalEl = document.getElementById('subscriptionModal');
+                        if (modalEl) new bootstrap.Modal(modalEl).show();
+                    }
 
-async function handleSaveSubscription(e) {
-    e.preventDefault();
-    if (!state.user) return;
+                    async function handleSaveSubscription(e) {
+                        e.preventDefault();
+                        if (!state.user) state.user = getOrCreateGuestUser();
 
-    const name = document.getElementById('sub-name').value.trim();
-    const amount = parseFloat(document.getElementById('sub-amount').value);
-    const dueDay = parseInt(document.getElementById('sub-due-day').value);
-    const category = document.getElementById('sub-category').value;
+                        const name = document.getElementById('sub-name').value.trim();
+                        const amount = parseFloat(document.getElementById('sub-amount').value);
+                        const dueDay = parseInt(document.getElementById('sub-due-day').value);
+                        const category = document.getElementById('sub-category').value;
 
-    if (!name || !amount) {
-        showToast("Please enter valid subscription details.", "warning");
-        return;
-    }
+                        if (!name || isNaN(amount) || amount <= 0) {
+                            showToast("Please enter valid subscription details.", "warning");
+                            return;
+                        }
 
-    try {
-        await db.ref(`users/${state.user.uid}/subscriptions`).push({
-            name,
-            amount,
-            due_day: dueDay,
-            category,
-            createdAt: new Date().toISOString()
-        });
+                        const id = 'sub_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+                        const subItem = {
+                            id,
+                            name,
+                            amount,
+                            due_day: dueDay,
+                            category,
+                            createdAt: new Date().toISOString()
+                        };
 
-        const modalEl = document.getElementById('subscriptionModal');
-        const modal = bootstrap.Modal.getInstance(modalEl);
-        if (modal) modal.hide();
+                        state.subscriptions.push(subItem);
+                        persistLocalData(STORAGE_KEYS.SUBSCRIPTIONS, state.subscriptions);
 
-        document.getElementById('sub-name').value = '';
-        document.getElementById('sub-amount').value = '';
-        showToast("Subscription added successfully!", "success");
-    } catch (err) {
-        showToast(err.message, "danger");
-    }
-}
+                        const modalEl = document.getElementById('subscriptionModal');
+                        if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                            const modal = bootstrap.Modal.getInstance(modalEl);
+                            if (modal) modal.hide();
+                        }
 
-function logSubscriptionExpense(id) {
-    const sub = state.subscriptions.find(s => s.id === id);
-    if (!sub) return;
+                        document.getElementById('sub-name').value = '';
+                        document.getElementById('sub-amount').value = '';
+                        renderSubscriptions();
+                        showToast("Subscription added successfully!", "success");
 
-    quickAddExpense(sub.amount, sub.category || 'Bills', 'wanted', `${sub.name} (Recurring Subscription)`);
-}
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/subscriptions/${id}`).set(subItem);
+                            } catch (err) {
+                                console.warn("Cloud subscription save failed:", err);
+                            }
+                        }
+                    }
 
-function deleteSubscription(id) {
-    if (!confirm("Remove this recurring subscription?")) return;
-    db.ref(`users/${state.user.uid}/subscriptions/${id}`).remove()
-        .then(() => showToast("Subscription removed.", "info"))
-        .catch(err => showToast(err.message, "danger"));
-}
+                    function logSubscriptionExpense(id) {
+                        const sub = state.subscriptions.find(s => s.id === id);
+                        if (!sub) return;
 
-// ==========================================
-// Mobile-Friendly Transaction Renderers
-// ==========================================
-function renderRecentExpensesTable() {
-    const recentListContainer = document.getElementById('dash-recent-list');
-    const recentTable = document.getElementById('dash-recent-table');
-    const recentList = state.expenses.slice(0, 5);
+                        quickAddExpense(sub.amount, sub.category || 'Bills', 'wanted', `${sub.name} (Recurring Subscription)`);
+                    }
 
-    if (recentList.length === 0) {
-        if (recentListContainer) {
-            recentListContainer.innerHTML = `<div class="text-center text-muted py-4 small">No expenses logged yet. Tap "Add Expense" to get started!</div>`;
-        }
-        if (recentTable) {
-            recentTable.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No expenses logged yet.</td></tr>`;
-        }
-        return;
-    }
+                    function deleteSubscription(id) {
+                        if (!confirm("Remove this recurring subscription?")) return;
+                        if (!state.user) state.user = getOrCreateGuestUser();
 
-    // Render Touch-friendly modern cards for mobile and desktop
-    if (recentListContainer) {
-        recentListContainer.innerHTML = recentList.map(exp => {
-            const meta = getCategoryMeta(exp.category);
-            return `
+                        const idx = state.subscriptions.findIndex(s => s.id === id);
+                        if (idx !== -1) {
+                            state.subscriptions.splice(idx, 1);
+                            persistLocalData(STORAGE_KEYS.SUBSCRIPTIONS, state.subscriptions);
+                        }
+
+                        renderSubscriptions();
+                        showToast("Subscription removed.", "info");
+
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            db.ref(`users/${state.user.uid}/subscriptions/${id}`).remove()
+                                .catch(err => console.warn("Cloud subscription remove failed:", err));
+                        }
+                    }
+
+                    // ==========================================
+                    // Mobile-Friendly Transaction Renderers
+                    // ==========================================
+                    function renderRecentExpensesTable() {
+                        const recentListContainer = document.getElementById('dash-recent-list');
+                        const recentTable = document.getElementById('dash-recent-table');
+                        const recentList = state.expenses.slice(0, 5);
+
+                        if (recentList.length === 0) {
+                            if (recentListContainer) {
+                                recentListContainer.innerHTML = `<div class="text-center text-muted py-4 small">No expenses logged yet. Tap "Add Expense" to get started!</div>`;
+                            }
+                            if (recentTable) {
+                                recentTable.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No expenses logged yet.</td></tr>`;
+                            }
+                            return;
+                        }
+
+                        // Render Touch-friendly modern cards for mobile and desktop
+                        if (recentListContainer) {
+                            recentListContainer.innerHTML = recentList.map(exp => {
+                                const meta = getCategoryMeta(exp.category);
+                                return `
                 <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom">
                     <div class="d-flex align-items-center min-w-0">
                         <div class="cat-avatar ${meta.class} me-2 me-md-3 flex-shrink-0">
@@ -1401,12 +1851,12 @@ function renderRecentExpensesTable() {
                     </div>
                 </div>
             `;
-        }).join('');
-    }
+                            }).join('');
+                        }
 
-    // Fallback table placeholder
-    if (recentTable) {
-        recentTable.innerHTML = recentList.map(exp => `
+                        // Fallback table placeholder
+                        if (recentTable) {
+                            recentTable.innerHTML = recentList.map(exp => `
             <tr>
                 <td>${formatDateDisplay(exp.date)}</td>
                 <td>${exp.category}</td>
@@ -1416,89 +1866,89 @@ function renderRecentExpensesTable() {
                 <td><button onclick="deleteExpense('${exp.id}')">Del</button></td>
             </tr>
         `).join('');
-    }
-}
+                        }
+                    }
 
-// ==========================================
-// All Expenses Table & Filters
-// ==========================================
-function setDateRangeFilter(range, btnEl) {
-    state.filter.dateRange = range;
-    document.querySelectorAll('.date-filter-btn').forEach(btn => btn.classList.remove('active'));
-    if (btnEl) btnEl.classList.add('active');
-    renderExpensesTable();
-}
+                    // ==========================================
+                    // All Expenses Table & Filters
+                    // ==========================================
+                    function setDateRangeFilter(range, btnEl) {
+                        state.filter.dateRange = range;
+                        document.querySelectorAll('.date-filter-btn').forEach(btn => btn.classList.remove('active'));
+                        if (btnEl) btnEl.classList.add('active');
+                        renderExpensesTable();
+                    }
 
-function applyFilters() {
-    state.filter.category = document.getElementById('filter-category').value;
-    state.filter.type = document.getElementById('filter-type').value;
-    state.filter.search = (document.getElementById('filter-search').value || '').toLowerCase().trim();
-    renderExpensesTable();
-}
+                    function applyFilters() {
+                        state.filter.category = document.getElementById('filter-category').value;
+                        state.filter.type = document.getElementById('filter-type').value;
+                        state.filter.search = (document.getElementById('filter-search').value || '').toLowerCase().trim();
+                        renderExpensesTable();
+                    }
 
-function resetFilters() {
-    document.getElementById('filter-category').value = '';
-    document.getElementById('filter-type').value = '';
-    document.getElementById('filter-search').value = '';
-    state.filter = { category: '', type: '', search: '', dateRange: 'all' };
-    document.querySelectorAll('.date-filter-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.getAttribute('data-range') === 'all');
-    });
-    renderExpensesTable();
-}
+                    function resetFilters() {
+                        document.getElementById('filter-category').value = '';
+                        document.getElementById('filter-type').value = '';
+                        document.getElementById('filter-search').value = '';
+                        state.filter = { category: '', type: '', search: '', dateRange: 'all' };
+                        document.querySelectorAll('.date-filter-btn').forEach(btn => {
+                            btn.classList.toggle('active', btn.getAttribute('data-range') === 'all');
+                        });
+                        renderExpensesTable();
+                    }
 
-function renderExpensesTable() {
-    const listContainer = document.getElementById('expenses-full-list');
-    const tableBody = document.getElementById('expenses-full-table');
-    const { category, type, search, dateRange } = state.filter;
+                    function renderExpensesTable() {
+                        const listContainer = document.getElementById('expenses-full-list');
+                        const tableBody = document.getElementById('expenses-full-table');
+                        const { category, type, search, dateRange } = state.filter;
 
-    const now = new Date();
-    const todayStr = now.toISOString().split('T')[0];
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
+                        const now = new Date();
+                        const todayStr = now.toISOString().split('T')[0];
+                        const currentMonth = now.getMonth();
+                        const currentYear = now.getFullYear();
 
-    const filtered = state.expenses.filter(exp => {
-        if (category && exp.category !== category) return false;
-        if (type && exp.expense_type !== type) return false;
-        if (search) {
-            const desc = (exp.description || '').toLowerCase();
-            const cat = (exp.category || '').toLowerCase();
-            if (!desc.includes(search) && !cat.includes(search)) return false;
-        }
+                        const filtered = state.expenses.filter(exp => {
+                            if (category && exp.category !== category) return false;
+                            if (type && exp.expense_type !== type) return false;
+                            if (search) {
+                                const desc = (exp.description || '').toLowerCase();
+                                const cat = (exp.category || '').toLowerCase();
+                                if (!desc.includes(search) && !cat.includes(search)) return false;
+                            }
 
-        if (dateRange === 'today') {
-            if (exp.date !== todayStr) return false;
-        } else if (dateRange === 'week') {
-            const expDate = new Date(exp.date);
-            const diffDays = (now - expDate) / (1000 * 60 * 60 * 24);
-            if (diffDays < 0 || diffDays > 7) return false;
-        } else if (dateRange === 'month') {
-            const expDate = new Date(exp.date);
-            if (expDate.getMonth() !== currentMonth || expDate.getFullYear() !== currentYear) return false;
-        } else if (dateRange === 'last_month') {
-            const expDate = new Date(exp.date);
-            const targetMonth = currentMonth === 0 ? 11 : currentMonth - 1;
-            const targetYear = currentMonth === 0 ? currentYear - 1 : currentYear;
-            if (expDate.getMonth() !== targetMonth || expDate.getFullYear() !== targetYear) return false;
-        }
+                            if (dateRange === 'today') {
+                                if (exp.date !== todayStr) return false;
+                            } else if (dateRange === 'week') {
+                                const expDate = new Date(exp.date);
+                                const diffDays = (now - expDate) / (1000 * 60 * 60 * 24);
+                                if (diffDays < 0 || diffDays > 7) return false;
+                            } else if (dateRange === 'month') {
+                                const expDate = new Date(exp.date);
+                                if (expDate.getMonth() !== currentMonth || expDate.getFullYear() !== currentYear) return false;
+                            } else if (dateRange === 'last_month') {
+                                const expDate = new Date(exp.date);
+                                const targetMonth = currentMonth === 0 ? 11 : currentMonth - 1;
+                                const targetYear = currentMonth === 0 ? currentYear - 1 : currentYear;
+                                if (expDate.getMonth() !== targetMonth || expDate.getFullYear() !== targetYear) return false;
+                            }
 
-        return true;
-    });
+                            return true;
+                        });
 
-    const totalAmount = filtered.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-    document.getElementById('filter-count').textContent = filtered.length;
-    document.getElementById('filter-total').textContent = `₹${totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+                        const totalAmount = filtered.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+                        document.getElementById('filter-count').textContent = filtered.length;
+                        document.getElementById('filter-total').textContent = `₹${totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
 
-    if (filtered.length === 0) {
-        if (listContainer) listContainer.innerHTML = `<div class="text-center text-muted py-4 small">No matching expenses found.</div>`;
-        if (tableBody) tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No matching expenses found.</td></tr>`;
-        return;
-    }
+                        if (filtered.length === 0) {
+                            if (listContainer) listContainer.innerHTML = `<div class="text-center text-muted py-4 small">No matching expenses found.</div>`;
+                            if (tableBody) tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No matching expenses found.</td></tr>`;
+                            return;
+                        }
 
-    if (listContainer) {
-        listContainer.innerHTML = filtered.map(exp => {
-            const meta = getCategoryMeta(exp.category);
-            return `
+                        if (listContainer) {
+                            listContainer.innerHTML = filtered.map(exp => {
+                                const meta = getCategoryMeta(exp.category);
+                                return `
                 <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom">
                     <div class="d-flex align-items-center min-w-0">
                         <div class="cat-avatar ${meta.class} me-2 me-md-3 flex-shrink-0">
@@ -1528,11 +1978,11 @@ function renderExpensesTable() {
                     </div>
                 </div>
             `;
-        }).join('');
-    }
+                            }).join('');
+                        }
 
-    if (tableBody) {
-        tableBody.innerHTML = filtered.map(exp => `
+                        if (tableBody) {
+                            tableBody.innerHTML = filtered.map(exp => `
             <tr>
                 <td>${formatDateDisplay(exp.date)}</td>
                 <td>${exp.category}</td>
@@ -1542,396 +1992,387 @@ function renderExpensesTable() {
                 <td><button onclick="deleteExpense('${exp.id}')">Del</button></td>
             </tr>
         `).join('');
-    }
-}
+                        }
+                    }
 
-// ==========================================
-// Expense Entry & Editing
-// ==========================================
-function resetExpenseForm() {
-    document.getElementById('expense-edit-id').value = '';
-    document.getElementById('expense-amount').value = '';
-    document.getElementById('expense-category').value = '';
-    document.getElementById('type-wanted').checked = true;
-    document.getElementById('expense-desc').value = '';
-    document.getElementById('expense-date').value = new Date().toISOString().split('T')[0];
-    document.getElementById('expense-form-title').innerHTML = '<i class="bi bi-plus-circle text-primary me-2"></i>Add Expense';
-    document.getElementById('expense-submit-btn').textContent = 'Save Expense';
-}
+                    // ==========================================
+                    // Expense Entry & Editing
+                    // ==========================================
+                    function resetExpenseForm() {
+                        document.getElementById('expense-edit-id').value = '';
+                        document.getElementById('expense-amount').value = '';
+                        document.getElementById('expense-category').value = '';
+                        document.getElementById('type-wanted').checked = true;
+                        document.getElementById('expense-desc').value = '';
+                        document.getElementById('expense-date').value = new Date().toISOString().split('T')[0];
+                        document.getElementById('expense-form-title').innerHTML = '<i class="bi bi-plus-circle text-primary me-2"></i>Add Expense';
+                        document.getElementById('expense-submit-btn').textContent = 'Save Expense';
+                    }
 
-function adjustAmount(delta) {
-    const input = document.getElementById('expense-amount');
-    const current = parseFloat(input.value) || 0;
-    input.value = (current + delta).toFixed(2);
-}
+                    function adjustAmount(delta) {
+                        const input = document.getElementById('expense-amount');
+                        const current = parseFloat(input.value) || 0;
+                        input.value = (current + delta).toFixed(2);
+                    }
 
-// ==========================================
-// Overspend Guardrail & Spending Interceptor
-// ==========================================
-function checkOverspendGuardrail(category, newAmount, isQuickAdd = false, quickAddArgs = null) {
-    if (!state.guardrail_enabled) return false;
+                    // ==========================================
+                    // Overspend Guardrail & Spending Interceptor
+                    // ==========================================
+                    function checkOverspendGuardrail(category, newAmount, isQuickAdd = false, quickAddArgs = null) {
+                        if (!state.guardrail_enabled) return false;
 
-    const budgetLimit = Number(state.budgets[category]) || 0;
-    if (budgetLimit <= 0) return false;
+                        const budgetLimit = Number(state.budgets[category]) || 0;
+                        if (budgetLimit <= 0) return false;
 
-    const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
-    let currentCategorySpend = 0;
+                        const now = new Date();
+                        const currentMonth = now.getMonth();
+                        const currentYear = now.getFullYear();
+                        let currentCategorySpend = 0;
 
-    state.expenses.forEach(exp => {
-        const d = new Date(exp.date);
-        if (d.getMonth() === currentMonth && d.getFullYear() === currentYear && exp.category === category) {
-            currentCategorySpend += (Number(exp.amount) || 0);
-        }
-    });
+                        state.expenses.forEach(exp => {
+                            const d = new Date(exp.date);
+                            if (d.getMonth() === currentMonth && d.getFullYear() === currentYear && exp.category === category) {
+                                currentCategorySpend += (Number(exp.amount) || 0);
+                            }
+                        });
 
-    const projectedSpend = currentCategorySpend + Number(newAmount);
-    if (projectedSpend > budgetLimit) {
-        state.pendingExpense = {
-            category,
-            newAmount: Number(newAmount),
-            currentSpend: currentCategorySpend,
-            budgetLimit,
-            projectedSpend,
-            isQuickAdd,
-            quickAddArgs
-        };
+                        const projectedSpend = currentCategorySpend + Number(newAmount);
+                        if (projectedSpend > budgetLimit) {
+                            state.pendingExpense = {
+                                category,
+                                newAmount: Number(newAmount),
+                                currentSpend: currentCategorySpend,
+                                budgetLimit,
+                                projectedSpend,
+                                isQuickAdd,
+                                quickAddArgs
+                            };
 
-        const pct = Math.round((projectedSpend / budgetLimit) * 100);
-        const overAmt = projectedSpend - budgetLimit;
+                            const pct = Math.round((projectedSpend / budgetLimit) * 100);
+                            const overAmt = projectedSpend - budgetLimit;
 
-        const catNameEl = document.getElementById('guardrail-cat-name');
-        const pctBadgeEl = document.getElementById('guardrail-pct-badge');
-        const curSpendEl = document.getElementById('guardrail-current-spend');
-        const newAmtEl = document.getElementById('guardrail-new-amount');
-        const limitEl = document.getElementById('guardrail-budget-limit');
-        const headlineEl = document.getElementById('guardrail-modal-headline');
+                            const catNameEl = document.getElementById('guardrail-cat-name');
+                            const pctBadgeEl = document.getElementById('guardrail-pct-badge');
+                            const curSpendEl = document.getElementById('guardrail-current-spend');
+                            const newAmtEl = document.getElementById('guardrail-new-amount');
+                            const limitEl = document.getElementById('guardrail-budget-limit');
+                            const headlineEl = document.getElementById('guardrail-modal-headline');
 
-        if (catNameEl) catNameEl.textContent = category;
-        if (pctBadgeEl) pctBadgeEl.textContent = `${pct}% of Budget`;
-        if (curSpendEl) curSpendEl.textContent = `₹${currentCategorySpend.toLocaleString('en-IN')}`;
-        if (newAmtEl) newAmtEl.textContent = `₹${Number(newAmount).toLocaleString('en-IN')}`;
-        if (limitEl) limitEl.textContent = `₹${budgetLimit.toLocaleString('en-IN')}`;
-        if (headlineEl) {
-            headlineEl.innerHTML = `<i class="bi bi-exclamation-octagon me-1"></i>Adding ₹${Number(newAmount).toLocaleString('en-IN')} pushes ${category} over budget by <strong>₹${overAmt.toLocaleString('en-IN')}</strong>!`;
-        }
+                            if (catNameEl) catNameEl.textContent = category;
+                            if (pctBadgeEl) pctBadgeEl.textContent = `${pct}% of Budget`;
+                            if (curSpendEl) curSpendEl.textContent = `₹${currentCategorySpend.toLocaleString('en-IN')}`;
+                            if (newAmtEl) newAmtEl.textContent = `₹${Number(newAmount).toLocaleString('en-IN')}`;
+                            if (limitEl) limitEl.textContent = `₹${budgetLimit.toLocaleString('en-IN')}`;
+                            if (headlineEl) {
+                                headlineEl.innerHTML = `<i class="bi bi-exclamation-octagon me-1"></i>Adding ₹${Number(newAmount).toLocaleString('en-IN')} pushes ${category} over budget by <strong>₹${overAmt.toLocaleString('en-IN')}</strong>!`;
+                            }
 
-        const modalEl = document.getElementById('overspendGuardrailModal');
-        if (modalEl) new bootstrap.Modal(modalEl).show();
-        return true;
-    }
-    return false;
-}
+                            const modalEl = document.getElementById('overspendGuardrailModal');
+                            if (modalEl) new bootstrap.Modal(modalEl).show();
+                            return true;
+                        }
+                        return false;
+                    }
 
-async function confirmOverrideAndSaveExpense() {
-    const modalEl = document.getElementById('overspendGuardrailModal');
-    if (modalEl) {
-        const modal = bootstrap.Modal.getInstance(modalEl);
-        if (modal) modal.hide();
-    }
+                    async function confirmOverrideAndSaveExpense() {
+                        const modalEl = document.getElementById('overspendGuardrailModal');
+                        if (modalEl) {
+                            const modal = bootstrap.Modal.getInstance(modalEl);
+                            if (modal) modal.hide();
+                        }
 
-    if (!state.pendingExpense) return;
-    const pending = state.pendingExpense;
-    state.pendingExpense = null;
+                        if (!state.pendingExpense) return;
+                        const pending = state.pendingExpense;
+                        state.pendingExpense = null;
 
-    if (pending.isQuickAdd && pending.quickAddArgs) {
-        await executeDirectExpenseSave(
-            pending.quickAddArgs.amount,
-            pending.quickAddArgs.category,
-            pending.quickAddArgs.type,
-            pending.quickAddArgs.description
-        );
-    } else {
-        await executeExpenseFormSave();
-    }
-    showToast("Expense logged (Budget limit overridden).", "warning");
-}
+                        if (pending.isQuickAdd && pending.quickAddArgs) {
+                            await executeDirectExpenseSave(
+                                pending.quickAddArgs.amount,
+                                pending.quickAddArgs.category,
+                                pending.quickAddArgs.type,
+                                pending.quickAddArgs.description
+                            );
+                        } else {
+                            await executeExpenseFormSave();
+                        }
+                        showToast("Expense logged (Budget limit overridden).", "warning");
+                    }
 
-async function divertPendingExpenseToWishlist() {
-    const modalEl = document.getElementById('overspendGuardrailModal');
-    if (modalEl) {
-        const modal = bootstrap.Modal.getInstance(modalEl);
-        if (modal) modal.hide();
-    }
+                    async function divertPendingExpenseToWishlist() {
+                        const modalEl = document.getElementById('overspendGuardrailModal');
+                        if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                            const modal = bootstrap.Modal.getInstance(modalEl);
+                            if (modal) modal.hide();
+                        }
 
-    if (!state.pendingExpense) return;
-    const pending = state.pendingExpense;
-    state.pendingExpense = null;
+                        if (!state.pendingExpense) return;
+                        const pending = state.pendingExpense;
+                        state.pendingExpense = null;
 
-    if (!state.user) return;
+                        if (!state.user) state.user = getOrCreateGuestUser();
 
-    try {
-        await db.ref(`users/${state.user.uid}/wishlist`).push({
-            name: `${pending.category} purchase`,
-            price: pending.newAmount,
-            category: pending.category,
-            note: "Saved by Spending Guardrail",
-            addedAt: new Date().toISOString()
-        });
+                        const id = 'wish_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+                        const wishItem = {
+                            id,
+                            name: `${pending.category} purchase`,
+                            price: pending.newAmount,
+                            category: pending.category,
+                            note: "Saved by Spending Guardrail",
+                            addedAt: new Date().toISOString(),
+                            status: 'cooling'
+                        };
 
-        resetExpenseForm();
-        navigate('dashboard');
-        switchAdvisorTab('wishlist');
-        showToast("Smart self-control! Purchase paused in 48-Hour Wishlist.", "success");
-    } catch (err) {
-        showToast("Error moving to wishlist: " + err.message, "danger");
-    }
-}
+                        state.wishlist.unshift(wishItem);
+                        persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
 
-function toggleGuardrailSetting(enabled) {
-    state.guardrail_enabled = !!enabled;
-    showToast(state.guardrail_enabled ? "Overspend Guardrail enabled." : "Overspend Guardrail disabled.", "info");
-}
+                        resetExpenseForm();
+                        navigate('dashboard');
+                        switchAdvisorTab('wishlist');
+                        showToast("Smart self-control! Purchase paused in 48-Hour Wishlist.", "success");
 
-function quickAddExpense(amount, category, type, description) {
-    if (!state.user) return;
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/wishlist/${id}`).set(wishItem);
+                            } catch (err) {
+                                console.warn("Error moving to wishlist in cloud:", err);
+                            }
+                        }
+                    }
 
-    if (checkOverspendGuardrail(category, amount, true, { amount, category, type, description })) {
-        return; // Guardrail modal triggered
-    }
+                    function toggleGuardrailSetting(enabled) {
+                        state.guardrail_enabled = !!enabled;
+                        showToast(state.guardrail_enabled ? "Overspend Guardrail enabled." : "Overspend Guardrail disabled.", "info");
+                    }
 
-    executeDirectExpenseSave(amount, category, type, description);
-}
+                    function quickAddExpense(amount, category, type, description) {
+                        if (!state.user) {
+                            state.user = getOrCreateGuestUser();
+                        }
 
-async function executeDirectExpenseSave(amount, category, type, description) {
-    const newExpense = {
-        amount: Number(amount),
-        category: category,
-        expense_type: type,
-        description: description,
-        date: new Date().toISOString().split('T')[0],
-        createdAt: new Date().toISOString()
-    };
+                        if (checkOverspendGuardrail(category, amount, true, { amount, category, type, description })) {
+                            return; // Guardrail modal triggered
+                        }
 
-    if (!navigator.onLine) {
-        saveExpenseOffline(newExpense);
-        return;
-    }
+                        const newExpense = {
+                            amount: Number(amount),
+                            category: category,
+                            expense_type: type,
+                            description: description,
+                            date: new Date().toISOString().split('T')[0]
+                        };
 
-    try {
-        await db.ref(`users/${state.user.uid}/expenses`).push(newExpense);
-        showToast(`Added ₹${amount} for ${category}!`, 'success');
-    } catch (err) {
-        saveExpenseOffline(newExpense);
-    }
-}
+                        saveExpenseRecord(newExpense);
+                    }
 
-async function handleSaveExpense(e) {
-    e.preventDefault();
-    if (!state.user) return;
+                    async function handleSaveExpense(e) {
+                        e.preventDefault();
+                        if (!state.user) {
+                            state.user = getOrCreateGuestUser();
+                        }
 
-    const editId = document.getElementById('expense-edit-id').value;
-    const amount = parseFloat(document.getElementById('expense-amount').value);
-    const category = document.getElementById('expense-category').value;
+                        const editId = document.getElementById('expense-edit-id').value;
+                        const amount = parseFloat(document.getElementById('expense-amount').value);
+                        const category = document.getElementById('expense-category').value;
 
-    if (!amount || amount <= 0) {
-        showToast("Please enter a valid expense amount.", "warning");
-        return;
-    }
-    if (!category) {
-        showToast("Please select a category.", "warning");
-        return;
-    }
+                        if (!amount || amount <= 0) {
+                            showToast("Please enter a valid expense amount.", "warning");
+                            return;
+                        }
+                        if (!category) {
+                            showToast("Please select a category.", "warning");
+                            return;
+                        }
 
-    // Only apply guardrail to new expenses, not edits
-    if (!editId && checkOverspendGuardrail(category, amount, false, null)) {
-        return; // Guardrail intercepted
-    }
+                        // Only apply guardrail to new expenses, not edits
+                        if (!editId && checkOverspendGuardrail(category, amount, false, null)) {
+                            return; // Guardrail intercepted
+                        }
 
-    await executeExpenseFormSave();
-}
+                        await executeExpenseFormSave();
+                    }
 
-async function executeExpenseFormSave() {
-    const editId = document.getElementById('expense-edit-id').value;
-    const amount = parseFloat(document.getElementById('expense-amount').value);
-    const category = document.getElementById('expense-category').value;
-    const type = document.querySelector('input[name="expenseType"]:checked').value;
-    const date = document.getElementById('expense-date').value;
-    const description = document.getElementById('expense-desc').value.trim();
+                    async function executeExpenseFormSave() {
+                        const editId = document.getElementById('expense-edit-id').value;
+                        const amount = parseFloat(document.getElementById('expense-amount').value);
+                        const category = document.getElementById('expense-category').value;
+                        const type = document.querySelector('input[name="expenseType"]:checked')?.value || 'wanted';
+                        const date = document.getElementById('expense-date').value || new Date().toISOString().split('T')[0];
+                        const description = document.getElementById('expense-desc').value.trim();
 
-    const expenseData = {
-        amount: amount,
-        category: category,
-        expense_type: type,
-        date: date,
-        description: description,
-        updatedAt: new Date().toISOString()
-    };
+                        const expenseData = {
+                            amount: amount,
+                            category: category,
+                            expense_type: type,
+                            date: date,
+                            description: description
+                        };
 
-    if (!navigator.onLine) {
-        saveExpenseOffline(expenseData);
-        resetExpenseForm();
-        navigate('dashboard');
-        return;
-    }
+                        await saveExpenseRecord(expenseData, editId || null);
+                        resetExpenseForm();
+                        navigate('dashboard');
+                    }
 
-    try {
-        if (editId) {
-            await db.ref(`users/${state.user.uid}/expenses/${editId}`).update(expenseData);
-            showToast("Expense updated successfully!", "success");
-        } else {
-            expenseData.createdAt = new Date().toISOString();
-            await db.ref(`users/${state.user.uid}/expenses`).push(expenseData);
-            showToast("Expense added successfully!", "success");
-        }
-        resetExpenseForm();
-        navigate('dashboard');
-    } catch (err) {
-        saveExpenseOffline(expenseData);
-        resetExpenseForm();
-        navigate('dashboard');
-    }
-}
+                    function editExpense(id) {
+                        const exp = state.expenses.find(e => e.id === id);
+                        if (!exp) return;
 
-function editExpense(id) {
-    const exp = state.expenses.find(e => e.id === id);
-    if (!exp) return;
+                        document.getElementById('expense-edit-id').value = id;
+                        document.getElementById('expense-amount').value = exp.amount;
+                        document.getElementById('expense-category').value = exp.category;
+                        document.getElementById(exp.expense_type === 'unwanted' ? 'type-unwanted' : 'type-wanted').checked = true;
+                        document.getElementById('expense-date').value = exp.date;
+                        document.getElementById('expense-desc').value = exp.description || '';
+                        document.getElementById('expense-form-title').innerHTML = '<i class="bi bi-pencil-square text-primary me-2"></i>Edit Expense';
+                        document.getElementById('expense-submit-btn').textContent = 'Update Expense';
 
-    document.getElementById('expense-edit-id').value = id;
-    document.getElementById('expense-amount').value = exp.amount;
-    document.getElementById('expense-category').value = exp.category;
-    document.getElementById(exp.expense_type === 'unwanted' ? 'type-unwanted' : 'type-wanted').checked = true;
-    document.getElementById('expense-date').value = exp.date;
-    document.getElementById('expense-desc').value = exp.description || '';
-    document.getElementById('expense-form-title').innerHTML = '<i class="bi bi-pencil-square text-primary me-2"></i>Edit Expense';
-    document.getElementById('expense-submit-btn').textContent = 'Update Expense';
+                        navigate('add-expense', { editMode: true });
+                    }
 
-    navigate('add-expense', { editMode: true });
-}
+                    function deleteExpense(id) {
+                        if (!confirm("Are you sure you want to delete this expense?")) return;
+                        deleteExpenseRecord(id);
+                    }
 
-function deleteExpense(id) {
-    if (!confirm("Are you sure you want to delete this expense?")) return;
-    db.ref(`users/${state.user.uid}/expenses/${id}`).remove()
-        .then(() => showToast("Expense deleted.", "info"))
-        .catch(err => showToast(err.message, "danger"));
-}
+                    function confirmClearAllExpenses() {
+                        if (!confirm("⚠️ CAUTION: This will permanently delete ALL your recorded expenses. This cannot be undone. Continue?")) return;
 
-function confirmClearAllExpenses() {
-    if (!confirm("⚠️ CAUTION: This will permanently delete ALL your recorded expenses. This cannot be undone. Continue?")) return;
-    db.ref(`users/${state.user.uid}/expenses`).remove()
-        .then(() => showToast("All expenses have been cleared.", "warning"))
-        .catch(err => showToast(err.message, "danger"));
-}
+                        state.expenses = [];
+                        persistLocalData(STORAGE_KEYS.EXPENSES, []);
+                        localStorage.removeItem('myexpenses_offline_queue');
 
-// ==========================================
-// Reports & Chart.js Visualizations
-// ==========================================
-function renderReportsChart(selectedType) {
-    const chartType = selectedType || document.querySelector('input[name="repChartType"]:checked')?.value || 'category';
-    const ctx = document.getElementById('reportsCanvas');
-    if (!ctx) return;
+                        if (state.activeView === 'dashboard') renderDashboard();
+                        if (state.activeView === 'expenses') renderExpensesTable();
+                        if (state.activeView === 'reports') renderReportsChart();
 
-    if (state.reportsChart) {
-        state.reportsChart.destroy();
-    }
+                        showToast("All expenses have been cleared.", "warning");
 
-    let allTotal = 0;
-    let wantedTotal = 0;
-    let unwantedTotal = 0;
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                db.ref(`users/${state.user.uid}/expenses`).remove();
+                            } catch (err) {
+                                console.warn("Cloud clear failed:", err);
+                            }
+                        }
+                    }
 
-    const categoryTotals = {};
-    const monthlyTotals = new Array(12).fill(0);
-    const currentYear = new Date().getFullYear();
+                    // ==========================================
+                    // Reports & Chart.js Visualizations
+                    // ==========================================
+                    function renderReportsChart(selectedType) {
+                        const chartType = selectedType || document.querySelector('input[name="repChartType"]:checked')?.value || 'category';
+                        const ctx = document.getElementById('reportsCanvas');
+                        if (!ctx) return;
 
-    state.expenses.forEach(exp => {
-        const amt = Number(exp.amount) || 0;
-        allTotal += amt;
-        if (exp.expense_type === 'unwanted') {
-            unwantedTotal += amt;
-        } else {
-            wantedTotal += amt;
-        }
+                        if (state.reportsChart) {
+                            state.reportsChart.destroy();
+                        }
 
-        categoryTotals[exp.category] = (categoryTotals[exp.category] || 0) + amt;
+                        let allTotal = 0;
+                        let wantedTotal = 0;
+                        let unwantedTotal = 0;
 
-        const d = new Date(exp.date);
-        if (d.getFullYear() === currentYear) {
-            monthlyTotals[d.getMonth()] += amt;
-        }
-    });
+                        const categoryTotals = {};
+                        const monthlyTotals = new Array(12).fill(0);
+                        const currentYear = new Date().getFullYear();
 
-    const unwantedPct = allTotal > 0 ? (unwantedTotal / allTotal * 100).toFixed(1) : 0;
+                        state.expenses.forEach(exp => {
+                            const amt = Number(exp.amount) || 0;
+                            allTotal += amt;
+                            if (exp.expense_type === 'unwanted') {
+                                unwantedTotal += amt;
+                            } else {
+                                wantedTotal += amt;
+                            }
 
-    document.getElementById('rep-total').textContent = `₹${allTotal.toLocaleString('en-IN')}`;
-    document.getElementById('rep-wanted').textContent = `₹${wantedTotal.toLocaleString('en-IN')}`;
-    document.getElementById('rep-unwanted').textContent = `₹${unwantedTotal.toLocaleString('en-IN')}`;
-    document.getElementById('rep-unwanted-pct').textContent = `${unwantedPct}%`;
+                            categoryTotals[exp.category] = (categoryTotals[exp.category] || 0) + amt;
 
-    const colors = ['#007bff', '#28a745', '#ffc107', '#dc3545', '#17a2b8', '#6610f2', '#fd7e14', '#20c997'];
-    let chartConfig;
+                            const d = new Date(exp.date);
+                            if (d.getFullYear() === currentYear) {
+                                monthlyTotals[d.getMonth()] += amt;
+                            }
+                        });
 
-    if (chartType === 'category') {
-        document.getElementById('reports-chart-title').textContent = 'Expenses by Category';
-        const labels = Object.keys(categoryTotals);
-        const data = Object.values(categoryTotals);
+                        const unwantedPct = allTotal > 0 ? (unwantedTotal / allTotal * 100).toFixed(1) : 0;
 
-        chartConfig = {
-            type: 'doughnut',
-            data: {
-                labels: labels.length ? labels : ['No Expenses'],
-                datasets: [{
-                    data: data.length ? data : [0],
-                    backgroundColor: colors
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom' } }
-            }
-        };
-    } else if (chartType === 'monthly') {
-        document.getElementById('reports-chart-title').textContent = `Monthly Spending Trend (${currentYear})`;
-        chartConfig = {
-            type: 'bar',
-            data: {
-                labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-                datasets: [{
-                    label: `Expenses ${currentYear} (₹)`,
-                    data: monthlyTotals,
-                    backgroundColor: '#007bff',
-                    borderRadius: 6
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                scales: {
-                    y: { beginAtZero: true }
-                }
-            }
-        };
-    } else if (chartType === 'expense_type') {
-        document.getElementById('reports-chart-title').textContent = 'Wanted (Essential) vs Unwanted (Avoidable)';
-        chartConfig = {
-            type: 'pie',
-            data: {
-                labels: ['Wanted (Essential)', 'Unwanted (Avoidable)'],
-                datasets: [{
-                    data: [wantedTotal, unwantedTotal],
-                    backgroundColor: ['#28a745', '#ffc107']
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: { legend: { position: 'bottom' } }
-            }
-        };
-    }
+                        document.getElementById('rep-total').textContent = `₹${allTotal.toLocaleString('en-IN')}`;
+                        document.getElementById('rep-wanted').textContent = `₹${wantedTotal.toLocaleString('en-IN')}`;
+                        document.getElementById('rep-unwanted').textContent = `₹${unwantedTotal.toLocaleString('en-IN')}`;
+                        document.getElementById('rep-unwanted-pct').textContent = `${unwantedPct}%`;
 
-    state.reportsChart = new Chart(ctx, chartConfig);
+                        const colors = ['#007bff', '#28a745', '#ffc107', '#dc3545', '#17a2b8', '#6610f2', '#fd7e14', '#20c997'];
+                        let chartConfig;
 
-    const sortedCats = Object.entries(categoryTotals)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5);
+                        if (chartType === 'category') {
+                            document.getElementById('reports-chart-title').textContent = 'Expenses by Category';
+                            const labels = Object.keys(categoryTotals);
+                            const data = Object.values(categoryTotals);
 
-    const topListEl = document.getElementById('rep-top-categories');
-    if (sortedCats.length === 0) {
-        topListEl.innerHTML = `<div class="p-3 text-muted text-center small">No expenses recorded yet.</div>`;
-    } else {
-        topListEl.innerHTML = sortedCats.map(([cat, amt], idx) => `
+                            chartConfig = {
+                                type: 'doughnut',
+                                data: {
+                                    labels: labels.length ? labels : ['No Expenses'],
+                                    datasets: [{
+                                        data: data.length ? data : [0],
+                                        backgroundColor: colors
+                                    }]
+                                },
+                                options: {
+                                    responsive: true,
+                                    maintainAspectRatio: false,
+                                    plugins: { legend: { position: 'bottom' } }
+                                }
+                            };
+                        } else if (chartType === 'monthly') {
+                            document.getElementById('reports-chart-title').textContent = `Monthly Spending Trend (${currentYear})`;
+                            chartConfig = {
+                                type: 'bar',
+                                data: {
+                                    labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+                                    datasets: [{
+                                        label: `Expenses ${currentYear} (₹)`,
+                                        data: monthlyTotals,
+                                        backgroundColor: '#007bff',
+                                        borderRadius: 6
+                                    }]
+                                },
+                                options: {
+                                    responsive: true,
+                                    maintainAspectRatio: false,
+                                    scales: {
+                                        y: { beginAtZero: true }
+                                    }
+                                }
+                            };
+                        } else if (chartType === 'expense_type') {
+                            document.getElementById('reports-chart-title').textContent = 'Wanted (Essential) vs Unwanted (Avoidable)';
+                            chartConfig = {
+                                type: 'pie',
+                                data: {
+                                    labels: ['Wanted (Essential)', 'Unwanted (Avoidable)'],
+                                    datasets: [{
+                                        data: [wantedTotal, unwantedTotal],
+                                        backgroundColor: ['#28a745', '#ffc107']
+                                    }]
+                                },
+                                options: {
+                                    responsive: true,
+                                    maintainAspectRatio: false,
+                                    plugins: { legend: { position: 'bottom' } }
+                                }
+                            };
+                        }
+
+                        state.reportsChart = new Chart(ctx, chartConfig);
+
+                        const sortedCats = Object.entries(categoryTotals)
+                            .sort((a, b) => b[1] - a[1])
+                            .slice(0, 5);
+
+                        const topListEl = document.getElementById('rep-top-categories');
+                        if (sortedCats.length === 0) {
+                            topListEl.innerHTML = `<div class="p-3 text-muted text-center small">No expenses recorded yet.</div>`;
+                        } else {
+                            topListEl.innerHTML = sortedCats.map(([cat, amt], idx) => `
             <div class="list-group-item d-flex justify-content-between align-items-center py-2 px-3">
                 <div>
                     <span class="badge bg-primary rounded-pill me-2">${idx + 1}</span>
@@ -1940,227 +2381,266 @@ function renderReportsChart(selectedType) {
                 <span class="fw-bold small">₹${amt.toLocaleString('en-IN')}</span>
             </div>
         `).join('');
-    }
+                        }
 
-    const adviceEl = document.getElementById('rep-savings-advice');
-    const insights = [];
+                        const adviceEl = document.getElementById('rep-savings-advice');
+                        const insights = [];
 
-    if (unwantedTotal > 0) {
-        const potentialSave = unwantedTotal * 0.5;
-        insights.push(`
+                        if (unwantedTotal > 0) {
+                            const potentialSave = unwantedTotal * 0.5;
+                            insights.push(`
             <div class="alert alert-info py-2 mb-2 small">
                 <i class="bi bi-lightbulb me-2"></i>
                 You could save <strong>₹${potentialSave.toLocaleString('en-IN')}</strong> by reducing your unwanted impulse purchases by 50%.
             </div>
         `);
-    }
+                        }
 
-    if (unwantedPct > 25) {
-        insights.push(`
+                        if (unwantedPct > 25) {
+                            insights.push(`
             <div class="alert alert-warning py-2 mb-2 small">
                 <i class="bi bi-exclamation-triangle me-2"></i>
                 ${unwantedPct}% of spending is on avoidable items. Try creating a 24-hour cooling off rule before buying non-essentials.
             </div>
         `);
-    } else {
-        insights.push(`
+                        } else {
+                            insights.push(`
             <div class="alert alert-success py-2 mb-2 small">
                 <i class="bi bi-shield-check me-2"></i>
                 Disciplined spending! Only ${unwantedPct}% went toward unwanted items.
             </div>
         `);
-    }
+                        }
 
-    adviceEl.innerHTML = insights.join('');
-}
+                        adviceEl.innerHTML = insights.join('');
+                    }
 
-// ==========================================
-// Settings Handlers (Profile, Goal, Budgets)
-// ==========================================
-async function handleUpdateProfile(e) {
-    e.preventDefault();
-    if (!state.user) return;
-    const username = document.getElementById('settings-username').value.trim();
-    const income = parseFloat(document.getElementById('settings-income').value);
-    const emergency = parseFloat(document.getElementById('settings-emergency-fund').value) || 0;
+                    // ==========================================
+                    // Settings Handlers (Profile, Goal, Budgets)
+                    // ==========================================
+                    async function handleUpdateProfile(e) {
+                        e.preventDefault();
+                        if (!state.user) state.user = getOrCreateGuestUser();
+                        const username = document.getElementById('settings-username').value.trim();
+                        const income = parseFloat(document.getElementById('settings-income').value) || 0;
+                        const emergency = parseFloat(document.getElementById('settings-emergency-fund').value) || 0;
 
-    try {
-        await db.ref(`users/${state.user.uid}/profile`).update({
-            username: username,
-            monthly_income: income,
-            emergency_fund_balance: emergency
-        });
-        state.profile.emergency_fund_balance = emergency;
-        showToast("Profile & Wealth settings updated!", "success");
-    } catch (err) {
-        showToast(err.message, "danger");
-    }
-}
+                        state.profile.username = username;
+                        state.profile.monthly_income = income;
+                        state.profile.emergency_fund_balance = emergency;
+                        persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
 
-async function handleUpdateGoal(e) {
-    e.preventDefault();
-    if (!state.user) return;
-    const target = parseFloat(document.getElementById('settings-goal-target').value);
-    const months = parseInt(document.getElementById('settings-goal-months').value);
+                        updateUserUI();
+                        showToast("Profile & Wealth settings updated!", "success");
 
-    try {
-        await db.ref(`users/${state.user.uid}/goal`).set({
-            target_amount: target,
-            target_months: months
-        });
-        showToast("Savings goal updated successfully!", "success");
-    } catch (err) {
-        showToast(err.message, "danger");
-    }
-}
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/profile`).update({
+                                    username: username,
+                                    monthly_income: income,
+                                    emergency_fund_balance: emergency
+                                });
+                            } catch (err) {
+                                console.warn("Cloud profile update failed:", err);
+                            }
+                        }
+                    }
 
-async function handleUpdateBudgets(e) {
-    e.preventDefault();
-    if (!state.user) return;
+                    async function handleUpdateGoal(e) {
+                        e.preventDefault();
+                        if (!state.user) state.user = getOrCreateGuestUser();
+                        const target = parseFloat(document.getElementById('settings-goal-target').value) || 0;
+                        const months = parseInt(document.getElementById('settings-goal-months').value) || 1;
 
-    const categories = ['Food', 'Transportation', 'Entertainment', 'Shopping', 'Bills', 'Healthcare'];
+                        state.goal.target_amount = target;
+                        state.goal.target_months = months;
+                        persistLocalData(STORAGE_KEYS.GOAL, state.goal);
+
+                        showToast("Savings goal updated successfully!", "success");
+
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/goal`).set({
+                                    target_amount: target,
+                                    target_months: months
+                                });
+                            } catch (err) {
+                                console.warn("Cloud goal update failed:", err);
+                            }
+                        }
+                    }
+
+                    async function handleUpdateBudgets(e) {
+                        e.preventDefault();
+                        if (!state.user) state.user = getOrCreateGuestUser();
+
     const updated = {};
-    categories.forEach(cat => {
+    APP_CATEGORIES.forEach(cat => {
         const input = document.getElementById(`budget-${cat}`);
         if (input) {
             updated[cat] = parseFloat(input.value) || 0;
         }
     });
 
-    try {
-        await db.ref(`users/${state.user.uid}/budgets`).set(updated);
-        state.budgets = updated;
-        showToast("Category budgets saved!", "success");
-    } catch (err) {
-        showToast(err.message, "danger");
-    }
-}
+                        state.budgets = updated;
+                        persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
 
-// ==========================================
-// Data Export (CSV & JSON)
-// ==========================================
-function exportExpensesCSV() {
-    if (state.expenses.length === 0) {
-        showToast("No expenses to export.", "warning");
-        return;
-    }
+                        updateBudgetsUI();
+                        showToast("Category budgets saved!", "success");
 
-    const headers = ["Expense ID", "Date", "Category", "Amount", "Priority", "Description", "Created At"];
-    const rows = state.expenses.map(e => [
-        `"${e.id}"`,
-        `"${e.date}"`,
-        `"${e.category}"`,
-        e.amount,
-        `"${e.expense_type}"`,
-        `"${(e.description || '').replace(/"/g, '""')}"`,
-        `"${e.createdAt || ''}"`
-    ]);
+                        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                            try {
+                                await db.ref(`users/${state.user.uid}/budgets`).set(updated);
+                            } catch (err) {
+                                console.warn("Cloud budgets update failed:", err);
+                            }
+                        }
+                    }
 
-    const csvContent = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
-    downloadFile(csvContent, `expenses_${new Date().toISOString().split('T')[0]}.csv`, 'text/csv');
-    showToast("CSV downloaded!", "success");
-}
+                    // ==========================================
+                    // Data Export (CSV & JSON)
+                    // ==========================================
+                    function exportExpensesCSV() {
+                        if (state.expenses.length === 0) {
+                            showToast("No expenses to export.", "warning");
+                            return;
+                        }
 
-function exportExpensesJSON() {
-    const exportData = {
-        exportedAt: new Date().toISOString(),
-        user: state.profile,
-        savingsGoal: state.goal,
-        categoryBudgets: state.budgets,
-        subscriptions: state.subscriptions,
-        netWorth: state.netWorth,
-        wishlist: state.wishlist,
-        expensesCount: state.expenses.length,
-        expenses: state.expenses
-    };
+                        const headers = ["Expense ID", "Date", "Category", "Amount", "Priority", "Description", "Created At"];
+                        const rows = state.expenses.map(e => [
+                            `"${e.id}"`,
+                            `"${e.date}"`,
+                            `"${e.category}"`,
+                            e.amount,
+                            `"${e.expense_type}"`,
+                            `"${(e.description || '').replace(/"/g, '""')}"`,
+                            `"${e.createdAt || ''}"`
+                        ]);
 
-    const jsonContent = JSON.stringify(exportData, null, 2);
-    downloadFile(jsonContent, `expenses_backup_${new Date().toISOString().split('T')[0]}.json`, 'application/json');
-    showToast("JSON backup downloaded!", "success");
-}
+                        const csvContent = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
+                        downloadFile(csvContent, `expenses_${new Date().toISOString().split('T')[0]}.csv`, 'text/csv');
+                        showToast("CSV downloaded!", "success");
+                    }
 
-function downloadFile(content, fileName, contentType) {
-    const blob = new Blob([content], { type: contentType });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = fileName;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-}
+                    function exportExpensesJSON() {
+                        const exportData = {
+                            exportedAt: new Date().toISOString(),
+                            user: state.profile,
+                            savingsGoal: state.goal,
+                            categoryBudgets: state.budgets,
+                            subscriptions: state.subscriptions,
+                            netWorth: state.netWorth,
+                            wishlist: state.wishlist,
+                            expensesCount: state.expenses.length,
+                            expenses: state.expenses
+                        };
 
-// ==========================================
-// Utilities
-// ==========================================
-function formatDateDisplay(dateStr) {
-    if (!dateStr) return '';
-    try {
-        const parts = dateStr.split('-');
-        if (parts.length === 3) {
-            const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-            return `${parts[2]} ${months[parseInt(parts[1], 10) - 1]} ${parts[0]}`;
-        }
-    } catch (e) {}
-    return dateStr;
-}
+                        const jsonContent = JSON.stringify(exportData, null, 2);
+                        downloadFile(jsonContent, `expenses_backup_${new Date().toISOString().split('T')[0]}.json`, 'application/json');
+                        showToast("JSON backup downloaded!", "success");
+                    }
 
-function escapeHtml(text) {
-    if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-}
+                    function downloadFile(content, fileName, contentType) {
+                        const blob = new Blob([content], { type: contentType });
+                        const url = URL.createObjectURL(blob);
+                        const a = document.createElement('a');
+                        a.href = url;
+                        a.download = fileName;
+                        document.body.appendChild(a);
+                        a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
+                    }
 
-// ==========================================
-// Initialization on Page Load
-// ==========================================
-document.addEventListener('DOMContentLoaded', () => {
-    initTheme();
-    initNetworkListeners();
+                    // ==========================================
+                    // Utilities
+                    // ==========================================
+                    function formatDateDisplay(dateStr) {
+                        if (!dateStr) return '';
+                        try {
+                            const parts = dateStr.split('-');
+                            if (parts.length === 3) {
+                                const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+                                return `${parts[2]} ${months[parseInt(parts[1], 10) - 1]} ${parts[0]}`;
+                            }
+                        } catch (e) { }
+                        return dateStr;
+                    }
 
-    const dateInput = document.getElementById('expense-date');
-    if (dateInput) {
-        dateInput.value = new Date().toISOString().split('T')[0];
-    }
+                    function escapeHtml(text) {
+                        if (!text) return '';
+                        const div = document.createElement('div');
+                        div.textContent = text;
+                        return div.innerHTML;
+                    }
 
-    calculateLatteFactor();
+                    // ==========================================
+                    // Initialization on Page Load
+                    // ==========================================
+                    document.addEventListener('DOMContentLoaded', () => {
+                        initTheme();
+                        initNetworkListeners();
+                        loadAllLocalData();
 
-    if (isFirebaseReady) {
-        auth.onAuthStateChanged(user => {
-            const unauthControls = document.getElementById('nav-unauth-controls');
-            const authDropdown = document.getElementById('nav-user-dropdown');
-            const authLinks = document.getElementById('nav-authenticated-links');
-            const bottomNav = document.getElementById('bottom-nav');
+                        if (!state.user) {
+                            state.user = getOrCreateGuestUser();
+                        }
+                        updateUserUI();
 
-            if (user) {
-                state.user = user;
-                state.profile.email = user.email;
+                        const dateInput = document.getElementById('expense-date');
+                        if (dateInput) {
+                            dateInput.value = new Date().toISOString().split('T')[0];
+                        }
 
-                if (unauthControls) unauthControls.classList.add('d-none');
-                if (authDropdown) authDropdown.classList.remove('d-none');
-                if (authLinks) authLinks.classList.remove('d-none');
-                if (bottomNav) bottomNav.classList.remove('d-none');
+                        calculateLatteFactor();
 
-                setupUserDataListeners(user.uid);
+                        const unauthControls = document.getElementById('nav-unauth-controls');
+                        const authDropdown = document.getElementById('nav-user-dropdown');
+                        const authLinks = document.getElementById('nav-authenticated-links');
+                        const bottomNav = document.getElementById('bottom-nav');
 
-                if (['landing', 'auth'].includes(state.activeView)) {
-                    navigate('dashboard');
-                }
-            } else {
-                state.user = null;
-                state.expenses = [];
+                        if (isFirebaseReady && auth) {
+                            auth.onAuthStateChanged(user => {
+                                if (user) {
+                                    state.user = user;
+                                    state.profile.email = user.email;
 
-                if (unauthControls) unauthControls.classList.remove('d-none');
-                if (authDropdown) authDropdown.classList.add('d-none');
-                if (authLinks) authLinks.classList.add('d-none');
-                if (bottomNav) bottomNav.classList.add('d-none');
+                                    if (unauthControls) unauthControls.classList.add('d-none');
+                                    if (authDropdown) authDropdown.classList.remove('d-none');
+                                    if (authLinks) authLinks.classList.remove('d-none');
+                                    if (bottomNav) bottomNav.classList.remove('d-none');
 
-                navigate('landing');
-            }
-        });
-    } else {
-        showToast("Firebase could not be connected. Please verify configuration.", "danger");
-    }
-});
+                                    setupUserDataListeners(user.uid);
+                                    syncLocalDataToCloud(user.uid);
+
+                                    if (['landing', 'auth'].includes(state.activeView)) {
+                                        navigate('dashboard');
+                                    }
+                                } else {
+                                    state.user = getOrCreateGuestUser();
+
+                                    if (unauthControls) unauthControls.classList.remove('d-none');
+                                    if (authDropdown) authDropdown.classList.add('d-none');
+                                    if (authLinks) authLinks.classList.remove('d-none');
+                                    if (bottomNav) bottomNav.classList.remove('d-none');
+
+                                    if (state.expenses && state.expenses.length > 0) {
+                                        navigate('dashboard');
+                                    } else {
+                                        navigate(state.activeView || 'landing');
+                                    }
+                                }
+                            });
+                        } else {
+                            if (unauthControls) unauthControls.classList.remove('d-none');
+                            if (authDropdown) authDropdown.classList.add('d-none');
+                            if (authLinks) authLinks.classList.remove('d-none');
+                            if (bottomNav) bottomNav.classList.remove('d-none');
+
+                            if (state.expenses && state.expenses.length > 0) {
+                                navigate('dashboard');
+                            } else {
+                                navigate('landing');
+                            }
+                        }
+                    });

@@ -91,7 +91,7 @@
                         <span id="nav-user-name" class="d-none">User</span>
                         <ul class="dropdown-menu dropdown-menu-end shadow-sm border-0" style="border-radius: 16px;">
                             <li>
-                                <span class="dropdown-item-text text-muted small" id="nav-user-email">email@example.com</span>
+                                <span class="dropdown-item-text text-muted small" id="nav-user-email"></span>
                             </li>
                             <li><hr class="dropdown-divider"></li>
                             <li>
@@ -188,11 +188,14 @@
 
                 <!-- CTA Buttons -->
                 <div class="d-grid gap-2 mb-3">
-                    <button class="btn btn-primary btn-lg fw-bold py-3 shadow-sm" onclick="navigate('auth', {mode: 'register'})">
-                        Get Started Free
+                    <button class="btn btn-primary btn-lg fw-bold py-3 shadow-sm" onclick="navigate('dashboard')">
+                        <i class="bi bi-speedometer2 me-1"></i> Open Dashboard (Guest Mode)
                     </button>
-                    <button class="btn btn-outline-secondary btn-lg fw-semibold py-2" onclick="navigate('auth', {mode: 'login'})">
-                        I already have an account
+                    <button class="btn btn-outline-primary btn-lg fw-semibold py-2" onclick="navigate('auth', {mode: 'register'})">
+                        <i class="bi bi-person-plus me-1"></i> Create Cloud Account
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm py-2" onclick="navigate('auth', {mode: 'login'})">
+                        Already have an account? Sign In
                     </button>
                 </div>
             </div>
@@ -226,7 +229,7 @@
                                         <label class="form-label small fw-semibold">Full Name / Username</label>
                                         <div class="input-group">
                                             <span class="input-group-text"><i class="bi bi-person"></i></span>
-                                            <input type="text" class="form-control" id="auth-username" placeholder="e.g. Arun Teja">
+                                            <input type="text" class="form-control" id="auth-username" placeholder="Your Name">
                                         </div>
                                     </div>
 
@@ -476,13 +479,13 @@
                                         <a href="#" onclick="navigate('settings'); return false;" class="small text-decoration-none">Edit</a>
                                     </div>
                                     <p class="mb-1 small">
-                                        Target: <strong id="dash-goal-target">₹1,00,000</strong> in <span id="dash-goal-months">3</span> months
+                                        Target: <strong id="dash-goal-target">₹0</strong> in <span id="dash-goal-months">0</span> months
                                     </p>
                                     <div class="progress mb-2" style="height: 8px;">
                                         <div class="progress-bar bg-primary" id="dash-goal-bar" role="progressbar" style="width: 0%"></div>
                                     </div>
                                     <div class="d-flex justify-content-between align-items-center">
-                                        <small class="text-muted" id="dash-goal-advice">Need ₹33,333/mo</small>
+                                        <small class="text-muted" id="dash-goal-advice">No goal set</small>
                                         <span class="badge bg-primary fs-6" id="dash-goal-percent">0%</span>
                                     </div>
                                 </div>
@@ -591,7 +594,7 @@
                                 </div>
                                 <div class="row g-2 align-items-center mb-2">
                                     <div class="col-6">
-                                        <input type="number" id="calc-amount" class="form-control form-control-sm" value="150" min="10" step="10" oninput="calculateLatteFactor()" placeholder="Amount (₹)">
+                                        <input type="number" id="calc-amount" class="form-control form-control-sm" min="10" step="10" oninput="calculateLatteFactor()" placeholder="e.g. 150">
                                     </div>
                                     <div class="col-6">
                                         <select id="calc-frequency" class="form-select form-select-sm" onchange="calculateLatteFactor()">
@@ -661,20 +664,26 @@
                             <small class="text-muted">Swipe & tap</small>
                         </div>
                         <div class="chips-scroll-container d-flex flex-nowrap gap-2 py-1">
-                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(50, 'Food', 'wanted', 'Chai & Snacks')">
-                                +₹50 Tea
+                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(500, 'Food', 'wanted', 'Veggies & Groceries')">
+                                🥦 +₹500 Veggies
+                            </button>
+                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(299, 'Bills', 'wanted', 'Mobile Recharge')">
+                                📱 +₹299 Recharge
+                            </button>
+                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(2000, 'Debt', 'wanted', 'Credit Card Bill')">
+                                💳 +₹2000 CC Bill
+                            </button>
+                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(5000, 'Investments', 'wanted', 'Gold / Silver / Savings')">
+                                🪙 +₹5000 Gold/SIP
+                            </button>
+                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(500, 'Gifts', 'unwanted', 'Gift / Celebration')">
+                                🎁 +₹500 Gift
                             </button>
                             <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(150, 'Transportation', 'wanted', 'Auto/Cab')">
-                                +₹150 Cab
+                                🚗 +₹150 Cab
                             </button>
-                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(300, 'Food', 'unwanted', 'Online Delivery')">
-                                +₹300 Swiggy
-                            </button>
-                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(500, 'Shopping', 'unwanted', 'Impulse Buy')">
-                                +₹500 Shopping
-                            </button>
-                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(1000, 'Bills', 'wanted', 'Grocery / Utilities')">
-                                +₹1000 Grocery
+                            <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3" onclick="quickAddExpense(50, 'Food', 'wanted', 'Chai & Snacks')">
+                                ☕ +₹50 Tea
                             </button>
                         </div>
                     </div>
@@ -742,14 +751,17 @@
                                         <label class="form-label small fw-semibold">Category</label>
                                         <select class="form-select" id="expense-category" required>
                                             <option value="" disabled selected>Select category...</option>
-                                            <option value="Food">🍔 Food & Dining</option>
-                                            <option value="Transportation">🚗 Transportation</option>
-                                            <option value="Entertainment">🎬 Entertainment</option>
-                                            <option value="Shopping">🛍️ Shopping</option>
-                                            <option value="Bills">💡 Bills & Utilities</option>
-                                            <option value="Healthcare">💊 Healthcare</option>
-                                            <option value="Education">📚 Education</option>
-                                            <option value="Other">📦 Other</option>
+                                            <option value="Food">🍔 Food & Groceries (Veggies, Fruits, Supermarket)</option>
+                                            <option value="Bills">💡 Bills & Recharges (Mobile, WiFi, DTH, Electricity)</option>
+                                            <option value="Debt">💳 Credit Card & Loans (CC Bill, EMIs, Repayments)</option>
+                                            <option value="Investments">🪙 Investments & Savings (Gold, Silver, SIPs, Mutual Funds)</option>
+                                            <option value="Transportation">🚗 Transportation & Fuel</option>
+                                            <option value="Shopping">🛍️ Shopping & Lifestyle</option>
+                                            <option value="Gifts">🎁 Gifts & Celebrations</option>
+                                            <option value="Entertainment">🎬 Entertainment & Leisure</option>
+                                            <option value="Healthcare">💊 Healthcare & Pharmacy</option>
+                                            <option value="Education">📚 Education & Courses</option>
+                                            <option value="Other">📦 Miscellaneous & Other</option>
                                         </select>
                                     </div>
 
@@ -833,14 +845,17 @@
                                 <label class="form-label small fw-semibold mb-1">Category</label>
                                 <select class="form-select form-select-sm" id="filter-category" onchange="applyFilters()">
                                     <option value="">All Categories</option>
-                                    <option value="Food">Food</option>
+                                    <option value="Food">Food & Groceries</option>
+                                    <option value="Bills">Bills & Recharges</option>
+                                    <option value="Debt">Credit Card & Loans</option>
+                                    <option value="Investments">Investments & Gold</option>
                                     <option value="Transportation">Transportation</option>
-                                    <option value="Entertainment">Entertainment</option>
                                     <option value="Shopping">Shopping</option>
-                                    <option value="Bills">Bills</option>
+                                    <option value="Gifts">Gifts & Celebrations</option>
+                                    <option value="Entertainment">Entertainment</option>
                                     <option value="Healthcare">Healthcare</option>
                                     <option value="Education">Education</option>
-                                    <option value="Other">Other</option>
+                                    <option value="Other">Miscellaneous & Other</option>
                                 </select>
                             </div>
 
@@ -1060,12 +1075,12 @@
                                         <label class="form-label small fw-semibold">Target Amount (₹)</label>
                                         <div class="input-group input-group-sm">
                                             <span class="input-group-text">₹</span>
-                                            <input type="number" step="1000" class="form-control" id="settings-goal-target" value="100000" required>
+                                            <input type="number" step="1000" class="form-control" id="settings-goal-target" placeholder="e.g. 50000" required>
                                         </div>
                                     </div>
                                     <div class="mb-3">
                                         <label class="form-label small fw-semibold">Target Duration (Months)</label>
-                                        <input type="number" min="1" max="60" class="form-control form-control-sm" id="settings-goal-months" value="3" required>
+                                        <input type="number" min="1" max="60" class="form-control form-control-sm" id="settings-goal-months" placeholder="e.g. 3" required>
                                     </div>
                                     <button type="submit" class="btn btn-primary btn-sm fw-semibold">Update Goal</button>
                                 </form>
@@ -1079,29 +1094,49 @@
                                 <p class="text-muted small mb-3">Set monthly caps to trigger alerts when spending exceeds limits.</p>
                                 <form onsubmit="handleUpdateBudgets(event)">
                                     <div class="row g-2 mb-3">
-                                        <div class="col-6">
-                                            <label class="form-label small">🍔 Food</label>
+                                        <div class="col-6 col-sm-4">
+                                            <label class="form-label small">🍔 Food & Veggies</label>
                                             <input type="number" step="500" class="form-control form-control-sm" id="budget-Food" placeholder="0">
                                         </div>
-                                        <div class="col-6">
-                                            <label class="form-label small">🚗 Transport</label>
+                                        <div class="col-6 col-sm-4">
+                                            <label class="form-label small">💡 Bills & Recharges</label>
+                                            <input type="number" step="500" class="form-control form-control-sm" id="budget-Bills" placeholder="0">
+                                        </div>
+                                        <div class="col-6 col-sm-4">
+                                            <label class="form-label small">💳 Credit Card & Debt</label>
+                                            <input type="number" step="500" class="form-control form-control-sm" id="budget-Debt" placeholder="0">
+                                        </div>
+                                        <div class="col-6 col-sm-4">
+                                            <label class="form-label small">🪙 Investments & Gold</label>
+                                            <input type="number" step="500" class="form-control form-control-sm" id="budget-Investments" placeholder="0">
+                                        </div>
+                                        <div class="col-6 col-sm-4">
+                                            <label class="form-label small">🚗 Transport & Fuel</label>
                                             <input type="number" step="500" class="form-control form-control-sm" id="budget-Transportation" placeholder="0">
                                         </div>
-                                        <div class="col-6">
-                                            <label class="form-label small">🎬 Entertainment</label>
-                                            <input type="number" step="500" class="form-control form-control-sm" id="budget-Entertainment" placeholder="0">
-                                        </div>
-                                        <div class="col-6">
+                                        <div class="col-6 col-sm-4">
                                             <label class="form-label small">🛍️ Shopping</label>
                                             <input type="number" step="500" class="form-control form-control-sm" id="budget-Shopping" placeholder="0">
                                         </div>
-                                        <div class="col-6">
-                                            <label class="form-label small">💡 Bills</label>
-                                            <input type="number" step="500" class="form-control form-control-sm" id="budget-Bills" placeholder="0">
+                                        <div class="col-6 col-sm-4">
+                                            <label class="form-label small">🎁 Gifts & Celebration</label>
+                                            <input type="number" step="500" class="form-control form-control-sm" id="budget-Gifts" placeholder="0">
                                         </div>
-                                        <div class="col-6">
+                                        <div class="col-6 col-sm-4">
+                                            <label class="form-label small">🎬 Entertainment</label>
+                                            <input type="number" step="500" class="form-control form-control-sm" id="budget-Entertainment" placeholder="0">
+                                        </div>
+                                        <div class="col-6 col-sm-4">
                                             <label class="form-label small">💊 Healthcare</label>
                                             <input type="number" step="500" class="form-control form-control-sm" id="budget-Healthcare" placeholder="0">
+                                        </div>
+                                        <div class="col-6 col-sm-4">
+                                            <label class="form-label small">📚 Education</label>
+                                            <input type="number" step="500" class="form-control form-control-sm" id="budget-Education" placeholder="0">
+                                        </div>
+                                        <div class="col-6 col-sm-4">
+                                            <label class="form-label small">📦 Miscellaneous</label>
+                                            <input type="number" step="500" class="form-control form-control-sm" id="budget-Other" placeholder="0">
                                         </div>
                                     </div>
                                     <button type="submit" class="btn btn-success fw-semibold btn-sm">Save Category Limits</button>
@@ -1211,11 +1246,13 @@
                         <div class="mb-2">
                             <label class="form-label small fw-semibold">Category</label>
                             <select class="form-select form-select-sm" id="sub-category">
-                                <option value="Entertainment">Entertainment</option>
-                                <option value="Bills" selected>Bills & Utilities</option>
-                                <option value="Healthcare">Healthcare / Gym</option>
-                                <option value="Education">Education</option>
-                                <option value="Other">Other</option>
+                                <option value="Bills" selected>💡 Bills & Recharges (WiFi, DTH, Mobile)</option>
+                                <option value="Entertainment">🎬 Entertainment (Netflix, Spotify, Prime)</option>
+                                <option value="Healthcare">💊 Healthcare / Gym / Yoga</option>
+                                <option value="Debt">💳 Credit Card / Loan EMI</option>
+                                <option value="Investments">🪙 Investments / Monthly SIP</option>
+                                <option value="Education">📚 Education & Learning</option>
+                                <option value="Other">📦 Other Subscriptions</option>
                             </select>
                         </div>
                     </div>
@@ -1256,10 +1293,12 @@
                         <div class="mb-2">
                             <label class="form-label small fw-semibold">Category</label>
                             <select class="form-select form-select-sm" id="wishlist-category">
-                                <option value="Shopping" selected>Shopping</option>
-                                <option value="Entertainment">Entertainment</option>
-                                <option value="Food">Food / Luxury Dining</option>
-                                <option value="Other">Other</option>
+                                <option value="Shopping" selected>🛍️ Shopping (Gadgets, Clothes)</option>
+                                <option value="Investments">🪙 Gold, Silver & Jewelry</option>
+                                <option value="Gifts">🎁 Gifts & Celebrations</option>
+                                <option value="Entertainment">🎬 Entertainment & Travel</option>
+                                <option value="Food">🍔 Luxury Dining & Cafes</option>
+                                <option value="Other">📦 Other Impulse Item</option>
                             </select>
                         </div>
                     </div>
