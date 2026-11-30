@@ -71,7 +71,7 @@
                     </span>
 
                     <!-- Live Network Status Pill -->
-                    <span id="network-status" class="badge rounded-pill bg-light text-dark py-1 px-2 border"
+                    <span id="network-status" class="badge rounded-pill bg-light text-dark py-1 px-2 border d-none d-sm-inline-flex align-items-center"
                         title="Network status" style="font-size: 0.72rem;">
                         <i class="bi bi-wifi text-success"></i>
                     </span>
@@ -385,15 +385,15 @@
                         <div class="d-flex gap-2 justify-content-between">
                             <button class="hero-action-btn flex-fill justify-content-center"
                                 onclick="navigate('add-expense')">
-                                <i class="bi bi-plus-lg me-1"></i>+ Expense
+                                <i class="bi bi-plus-lg"></i><span>Expense</span>
                             </button>
                             <button class="hero-action-btn flex-fill justify-content-center"
                                 onclick="showAddWishlistModal()">
-                                <i class="bi bi-hourglass-split me-1"></i>Pause Buy
+                                <i class="bi bi-hourglass-split"></i><span>Pause Buy</span>
                             </button>
                             <button class="hero-action-btn flex-fill justify-content-center"
                                 onclick="showNetWorthModal()">
-                                <i class="bi bi-safe me-1"></i>Net Worth
+                                <i class="bi bi-safe"></i><span>Net Worth</span>
                             </button>
                         </div>
                     </div>
@@ -923,15 +923,15 @@
                                         <div class="col-6">
                                             <input type="radio" class="btn-check" name="expenseType" id="type-wanted"
                                                 value="wanted" checked>
-                                            <label class="btn btn-outline-success w-100 py-2" for="type-wanted">
-                                                <i class="bi bi-shield-check me-1"></i> Wanted (Need)
+                                            <label class="btn btn-outline-success w-100 py-2 text-nowrap small" for="type-wanted">
+                                                <i class="bi bi-shield-check me-1"></i>Need (Wanted)
                                             </label>
                                         </div>
                                         <div class="col-6">
                                             <input type="radio" class="btn-check" name="expenseType" id="type-unwanted"
                                                 value="unwanted">
-                                            <label class="btn btn-outline-warning text-dark w-100 py-2" for="type-unwanted">
-                                                <i class="bi bi-exclamation-octagon me-1"></i> Unwanted (Want)
+                                            <label class="btn btn-outline-warning text-dark w-100 py-2 text-nowrap small" for="type-unwanted">
+                                                <i class="bi bi-exclamation-octagon me-1"></i>Want (Avoidable)
                                             </label>
                                         </div>
                                     </div>
@@ -1768,7 +1768,7 @@
             </a>
             <a href="#" class="bottom-nav-item" data-view="ai" onclick="navigate('ai'); return false;">
                 <i class="bi bi-robot"></i>
-                <small>AI Advisor</small>
+                <small>AI</small>
             </a>
             <a href="#" class="bottom-nav-item" data-view="reports" onclick="navigate('reports'); return false;">
                 <i class="bi bi-pie-chart-fill"></i>
