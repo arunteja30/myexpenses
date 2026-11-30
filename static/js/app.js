@@ -1404,31 +1404,31 @@ function renderDashboard() {
 
     if (projStatusEl) {
         if (totalMonthlyBudget <= 0) {
-            projStatusEl.className = 'badge bg-light text-muted fs-6 py-1 px-2 mb-1 border';
-            projStatusEl.textContent = 'Set Monthly Income';
+            projStatusEl.className = 'badge bg-light text-muted py-0 px-1 border';
+            projStatusEl.textContent = 'Set Income';
             if (safeDailyEl) {
-                safeDailyEl.className = 'text-muted fw-bold fs-6';
+                safeDailyEl.className = 'bento-kpi-value text-truncate text-muted';
                 safeDailyEl.textContent = '₹0.00';
             }
         } else if (monthlyExpenses > totalMonthlyBudget) {
-            projStatusEl.className = 'badge bg-danger fs-6 py-1 px-2 mb-1';
+            projStatusEl.className = 'badge bg-danger py-0 px-1';
             projStatusEl.textContent = 'Exhausted';
             if (safeDailyEl) {
-                safeDailyEl.className = 'text-danger fw-bold fs-6';
+                safeDailyEl.className = 'bento-kpi-value text-truncate text-danger';
                 safeDailyEl.textContent = '₹0.00';
             }
         } else if (dailyPace > (totalMonthlyBudget / totalDaysInMonth) * 1.15) {
-            projStatusEl.className = 'badge bg-warning text-dark fs-6 py-1 px-2 mb-1';
-            projStatusEl.textContent = 'Throttle Pace';
+            projStatusEl.className = 'badge bg-warning text-dark py-0 px-1';
+            projStatusEl.textContent = 'Throttle';
             if (safeDailyEl) {
-                safeDailyEl.className = 'text-warning fw-bold fs-6';
+                safeDailyEl.className = 'bento-kpi-value text-truncate text-warning';
                 safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
             }
         } else {
-            projStatusEl.className = 'badge bg-success fs-6 py-1 px-2 mb-1';
-            projStatusEl.textContent = 'Safe Velocity';
+            projStatusEl.className = 'badge bg-success py-0 px-1';
+            projStatusEl.textContent = 'Safe';
             if (safeDailyEl) {
-                safeDailyEl.className = 'text-success fw-bold fs-6';
+                safeDailyEl.className = 'bento-kpi-value text-truncate text-success';
                 safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
             }
         }
@@ -1502,8 +1502,9 @@ function renderDashboardCharts(categoryMonthTotals) {
     const trendCanvas = document.getElementById('dash-trend-canvas');
     if (trendCanvas) {
         if (dashTrendChart) dashTrendChart.destroy();
-        const targetYear = state.selectedYear !== undefined ? state.selectedYear : new Date().getFullYear();
-        const targetMonth = state.selectedMonth !== undefined ? state.selectedMonth : new Date().getMonth();
+        const sel = state.selectedMonth || { month: new Date().getMonth(), year: new Date().getFullYear() };
+        const targetYear = sel.year;
+        const targetMonth = sel.month;
         const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
         const dailyTotals = new Array(daysInMonth).fill(0);
 
@@ -4168,26 +4169,68 @@ function renderReportsChart(selectedType) {
             }
         };
     } else if (chartType === 'monthly') {
-        document.getElementById('reports-chart-title').textContent = `Monthly Spending Trend (${currentYear})`;
-        chartConfig = {
-            type: 'bar',
-            data: {
-                labels: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
-                datasets: [{
-                    label: `Expenses ${currentYear} (₹)`,
-                    data: monthlyTotals,
-                    backgroundColor: '#007bff',
-                    borderRadius: 6
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                scales: {
-                    y: { beginAtZero: true }
+        const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        if (monthFilter === 'all') {
+            document.getElementById('reports-chart-title').textContent = `Monthly Spending Trend (${currentYear})`;
+            chartConfig = {
+                type: 'bar',
+                data: {
+                    labels: monthNames,
+                    datasets: [{
+                        label: `Expenses ${currentYear} (₹)`,
+                        data: monthlyTotals,
+                        backgroundColor: '#10b981',
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { grid: { display: false } },
+                        y: { beginAtZero: true }
+                    }
                 }
-            }
-        };
+            };
+        } else {
+            const targetMonth = monthFilter === 'last' ? lastMonthDate.getMonth() : currentMonth;
+            const targetYear = monthFilter === 'last' ? lastMonthDate.getFullYear() : currentYear;
+            const daysInMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+            const dailyTotals = new Array(daysInMonth).fill(0);
+
+            state.expenses.forEach(exp => {
+                const d = new Date(exp.date);
+                if (d.getMonth() === targetMonth && d.getFullYear() === targetYear) {
+                    const idx = d.getDate() - 1;
+                    if (idx >= 0 && idx < daysInMonth) {
+                        dailyTotals[idx] += Number(exp.amount) || 0;
+                    }
+                }
+            });
+
+            const dateLabels = dailyTotals.map((_, i) => `${i + 1}`);
+            document.getElementById('reports-chart-title').textContent = `Datewise Spending (${monthNames[targetMonth]} ${targetYear})`;
+            chartConfig = {
+                type: 'bar',
+                data: {
+                    labels: dateLabels,
+                    datasets: [{
+                        label: `Daily Spend - ${monthNames[targetMonth]} ${targetYear} (₹)`,
+                        data: dailyTotals,
+                        backgroundColor: '#10b981',
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        x: { grid: { display: false } },
+                        y: { beginAtZero: true }
+                    }
+                }
+            };
+        }
     } else if (chartType === 'expense_type') {
         document.getElementById('reports-chart-title').textContent = 'Wanted (Essential) vs Unwanted (Avoidable)';
         chartConfig = {
