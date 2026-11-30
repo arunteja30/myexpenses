@@ -11,34 +11,46 @@ if (!viewAiMatch) {
 
 const sectionContent = viewAiMatch[0];
 
-// Expected critical IDs
+// Expected critical IDs in the new UI design
 const expectedIds = [
     'ai-diag-engine-badge',
     'btn-run-ai-audit',
+    'ai-mode-btn-radar',
+    'ai-mode-btn-copilot',
+    'ai-studio-mode-radar',
+    'ai-studio-mode-copilot',
+    'ai-radial-circle',
     'ai-hero-score',
     'ai-hero-grade',
     'ai-hero-savings-rate',
     'ai-hero-runway',
     'ai-hero-weekend-pct',
-    'aiNavTabs',
-    'ai-tab-btn-audit',
-    'ai-tab-btn-chat',
-    'ai-tab-btn-simulator',
-    'ai-panel-audit',
-    'ai-panel-chat',
-    'ai-panel-simulator',
+    'ai-radar-score-savings',
+    'ai-bar-savings',
+    'ai-radar-score-budget',
+    'ai-bar-budget',
+    'ai-radar-score-runway',
+    'ai-bar-runway',
+    'ai-radar-score-weekend',
+    'ai-bar-weekend',
     'ai-diagnostic-card',
     'ai-diag-title',
     'ai-diag-summary',
+    'ai-spectrum-bar-needs',
+    'ai-spectrum-bar-wants',
+    'ai-spectrum-bar-savings',
+    'sim-item-name',
+    'sim-item-price',
+    'sim-item-type',
+    'sim-price-range',
+    'sim-result-box',
     'ai-insights-container',
     'ai-action-plan-container',
     'ai-chat-thread',
     'ai-query-input',
     'btn-ai-submit',
-    'sim-item-name',
-    'sim-item-price',
-    'sim-item-type',
-    'sim-result-box'
+    'ai-response-box',
+    'ai-response-content'
 ];
 
 let missing = [];

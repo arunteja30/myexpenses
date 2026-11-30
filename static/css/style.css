@@ -42,19 +42,19 @@ body {
     color: #f8fafc;
 }
 
-/* Mobile App Shell (Simulates native smartphone app viewport on desktop) */
+/* App Shell (Responsive native app viewport on mobile & clean centered workspace on desktop) */
 .mobile-app-shell {
     width: 100%;
-    max-width: 480px;
+    max-width: 780px;
     margin: 0 auto;
     min-height: 100vh;
     background-color: var(--bs-body-bg, #ffffff);
     display: flex;
     flex-direction: column;
     position: relative;
-    box-shadow: 0 0 45px rgba(0, 0, 0, 0.08);
-    padding-top: 60px;
-    padding-bottom: 82px;
+    box-shadow: 0 0 45px rgba(0, 0, 0, 0.06);
+    padding-top: 64px;
+    padding-bottom: 96px;
 }
 
 @media (max-width: 576px) {
@@ -64,8 +64,8 @@ body {
     .mobile-app-shell {
         max-width: 100%;
         box-shadow: none;
-        padding-top: 58px;
-        padding-bottom: 78px;
+        padding-top: 62px;
+        padding-bottom: 92px;
     }
 }
 
@@ -76,7 +76,7 @@ body {
     left: 50%;
     transform: translateX(-50%);
     width: 100%;
-    max-width: 480px;
+    max-width: 780px;
     height: 58px;
     background: rgba(255, 255, 255, 0.94);
     backdrop-filter: blur(16px);
@@ -85,7 +85,7 @@ body {
     z-index: 1030;
     display: flex;
     align-items: center;
-    padding: 0 14px;
+    padding: 0 16px;
     transition: background 0.3s ease;
 }
 
@@ -115,7 +115,7 @@ body {
     left: 50%;
     transform: translateX(-50%);
     width: 100%;
-    max-width: 480px;
+    max-width: 780px;
     height: 68px;
     background: rgba(255, 255, 255, 0.96);
     backdrop-filter: blur(20px);
@@ -125,7 +125,7 @@ body {
     display: flex;
     align-items: center;
     justify-content: space-around;
-    padding: 4px 6px calc(4px + env(safe-area-inset-bottom, 0px)) 6px;
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom, 0px)) 8px;
     box-shadow: 0 -4px 20px rgba(0, 0, 0, 0.04);
 }
 
@@ -202,16 +202,26 @@ body {
 
 /* Main Content Views */
 .main-content {
-    min-height: calc(100vh - 140px);
+    min-height: calc(100vh - 160px);
+}
+
+.app-view {
+    width: 100%;
+    overflow-x: hidden;
+    animation: viewFadeIn 0.18s ease-out;
+}
+
+@keyframes viewFadeIn {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
 }
 
 /* Hero Section */
 .hero-section {
     background: linear-gradient(135deg, var(--primary-color), #0056b3);
     color: white;
-    padding: 60px 0;
-    margin-top: -76px;
-    padding-top: 136px;
+    padding: 36px 20px;
+    border-radius: 24px;
 }
 
 .hero-content h1 {
@@ -653,40 +663,25 @@ html {
 /* Chart Styles */
 .chart-container {
     position: relative;
+    width: 100%;
+    height: 240px;
     overflow: hidden;
 }
 
 .chart-container canvas {
+    max-width: 100% !important;
     max-height: 100% !important;
-    width: 100% !important;
-}
-
-/* Ensure charts don't grow beyond container */
-canvas {
-    max-width: 100%;
-    height: auto !important;
 }
 
 /* Chart card body specific styles */
 .card-body .chart-container {
-    margin-top: 10px;
+    margin-top: 8px;
 }
 
 /* Mobile chart adjustments */
 @media (max-width: 767px) {
     .chart-container {
-        height: 200px !important;
-    }
-    
-    .chart-container canvas {
-        max-height: 200px !important;
-    }
-}
-
-/* Tablet chart adjustments */
-@media (min-width: 768px) and (max-width: 991px) {
-    .chart-container {
-        height: 220px !important;
+        height: 210px !important;
     }
 }
 /* ========================================== */
@@ -749,7 +744,8 @@ canvas {
 /* Native Cards & Subtle Shadows */
 .card {
     border-radius: 20px !important;
-    border: 1px solid rgba(0, 0, 0, 0.05) !important;
+    border: 1px solid rgba(0, 0, 0, 0.06) !important;
+    overflow: hidden;
 }
 
 [data-bs-theme="dark"] .card {
@@ -906,11 +902,14 @@ canvas {
     }
 }
 
-/* Input Fields on Mobile (prevent iOS auto zoom) */
+/* Input Fields (prevent iOS auto zoom on mobile while keeping compact controls crisp) */
 .form-control, .form-select {
-    font-size: 16px !important;
-    border-radius: 14px;
-    padding: 10px 14px;
+    border-radius: 12px;
+}
+@media (max-width: 576px) {
+    .form-control, .form-select {
+        font-size: 16px !important;
+    }
 }
 
 /* Tactile Button Feedback */
@@ -926,35 +925,155 @@ canvas {
 /* ========================================== */
 /* AI Tab Screen Redesign Styles              */
 /* ========================================== */
-.ai-hero-card {
-    background: linear-gradient(135deg, #1e1b4b 0%, #312e81 40%, #4338ca 100%);
-    border: 1px solid rgba(255, 255, 255, 0.14);
-}
-.ai-hero-avatar {
-    width: 46px;
-    height: 46px;
-    background: linear-gradient(135deg, #6366f1 0%, #a855f7 100%);
-    color: #fff;
+.ai-pulse-orb {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
     flex-shrink: 0;
 }
-.ai-hero-bg-glow {
-    position: absolute;
-    top: -40px;
-    right: -40px;
-    width: 150px;
-    height: 150px;
+.ai-orb-core {
+    width: 28px;
+    height: 28px;
     border-radius: 50%;
-    background: radial-gradient(circle, rgba(168, 85, 247, 0.35) 0%, rgba(99, 102, 241, 0) 70%);
-    pointer-events: none;
+    background: linear-gradient(135deg, #6366f1 0%, #a855f7 50%, #ec4899 100%);
+    box-shadow: 0 0 16px rgba(99, 102, 241, 0.65);
+    z-index: 2;
+    animation: aiOrbPulse 3s ease-in-out infinite alternate;
 }
+.ai-orb-ring {
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    border: 2px dashed rgba(99, 102, 241, 0.45);
+    animation: aiOrbRotate 12s linear infinite;
+}
+@keyframes aiOrbRotate {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+@keyframes aiOrbPulse {
+    from { transform: scale(0.92); box-shadow: 0 0 10px rgba(99, 102, 241, 0.5); }
+    to { transform: scale(1.08); box-shadow: 0 0 22px rgba(168, 85, 247, 0.85); }
+}
+
+.ai-status-subtext {
+    font-size: 0.76rem;
+    color: #64748b;
+}
+[data-bs-theme="dark"] .ai-status-subtext {
+    color: #94a3b8;
+}
+
+.ai-engine-pill {
+    font-size: 0.68rem;
+    padding: 3px 8px;
+    border-radius: 12px;
+    background: rgba(99, 102, 241, 0.12);
+    color: #4f46e5;
+    border: 1px solid rgba(99, 102, 241, 0.25);
+}
+[data-bs-theme="dark"] .ai-engine-pill {
+    background: rgba(99, 102, 241, 0.25);
+    color: #a5b4fc;
+    border-color: rgba(99, 102, 241, 0.4);
+}
+
+.ai-mode-capsule {
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+}
+[data-bs-theme="dark"] .ai-mode-capsule {
+    background: #1e293b;
+    border-color: #334155;
+}
+.ai-mode-btn {
+    color: #64748b;
+    border: none;
+    font-size: 0.78rem;
+    transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+[data-bs-theme="dark"] .ai-mode-btn {
+    color: #94a3b8;
+}
+.ai-mode-btn.active {
+    background: #4f46e5 !important;
+    color: #ffffff !important;
+    box-shadow: 0 2px 10px rgba(79, 70, 229, 0.35);
+}
+
+/* Telemetry Cockpit Card */
+.ai-telemetry-cockpit {
+    background: linear-gradient(135deg, #ffffff 0%, #f8fafc 100%);
+    border: 1px solid #e2e8f0;
+    border-radius: 22px;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.04);
+}
+[data-bs-theme="dark"] .ai-telemetry-cockpit {
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+    border-color: #334155;
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.35);
+}
+
+/* SVG Radial Dial */
+.ai-dial-svg {
+    transform: rotate(-90deg);
+}
+.ai-dial-bg {
+    fill: none;
+    stroke: #e2e8f0;
+    stroke-width: 8;
+}
+[data-bs-theme="dark"] .ai-dial-bg {
+    stroke: #334155;
+}
+.ai-dial-progress {
+    fill: none;
+    stroke: #4f46e5;
+    stroke-width: 8;
+    stroke-linecap: round;
+    stroke-dasharray: 283;
+    stroke-dashoffset: 40;
+    transition: stroke-dashoffset 0.8s ease, stroke 0.4s ease;
+}
+
+/* 50/30/20 Stacked Cashflow Spectrum Track */
+.ai-spectrum-track {
+    height: 14px;
+    border-radius: 8px;
+    overflow: hidden;
+    display: flex;
+    background: #e2e8f0;
+}
+[data-bs-theme="dark"] .ai-spectrum-track {
+    background: #334155;
+}
+.ai-spectrum-needs { background: #10b981; transition: width 0.4s ease; }
+.ai-spectrum-wants { background: #f59e0b; transition: width 0.4s ease; }
+.ai-spectrum-savings { background: #6366f1; transition: width 0.4s ease; }
+
+/* Interactive Simulator Range Slider */
+.ai-slider-range {
+    accent-color: #4f46e5;
+    height: 6px;
+    cursor: pointer;
+}
+
+/* Modern Chat UI */
 .ai-chat-thread {
-    min-height: 240px;
+    min-height: 280px;
+    max-height: 480px;
+    overflow-y: auto;
     scrollbar-width: thin;
 }
 .ai-bubble-bot {
-    border-radius: 18px 18px 18px 4px;
+    border-radius: 20px 20px 20px 6px;
     line-height: 1.55;
     background-color: #ffffff;
+    border: 1px solid #e2e8f0;
 }
 [data-bs-theme="dark"] .ai-bubble-bot {
     background-color: #1e293b;
@@ -962,18 +1081,27 @@ canvas {
     color: #e2e8f0;
 }
 .ai-bubble-user {
-    background: #4f46e5;
+    background: linear-gradient(135deg, #4f46e5 0%, #6366f1 100%);
     color: #ffffff;
-    border-radius: 18px 18px 4px 18px;
+    border-radius: 20px 20px 6px 20px;
     line-height: 1.55;
     max-width: 85%;
+    box-shadow: 0 2px 8px rgba(79, 70, 229, 0.2);
 }
-.status-indicator-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    display: inline-block;
+
+.ai-chat-dock {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 24px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+    padding: 6px 8px 6px 14px;
 }
+[data-bs-theme="dark"] .ai-chat-dock {
+    background: #1e293b;
+    border-color: #334155;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
+}
+
 .ai-typing-dots span {
     display: inline-block;
     width: 6px;

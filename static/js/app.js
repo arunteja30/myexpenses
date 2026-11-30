@@ -60,7 +60,7 @@ const state = {
     expenses: [],
     activeView: "landing",
     authMode: "login",
-    activeAdvisorTab: "ai",
+    activeAdvisorTab: "503020",
     selectedMonth: {
         month: new Date().getMonth(),
         year: new Date().getFullYear()
@@ -486,6 +486,7 @@ function navigate(viewName, params = {}) {
         updateAiHeroMetrics(ctx);
         generateLocalAiSpendingAudit(ctx);
         renderAiActionPlan(ctx);
+        runAffordabilitySimulation();
     } else if (viewName === 'add-expense' && !params.editMode) {
         resetExpenseForm();
     } else if (viewName === 'settings') {
@@ -497,7 +498,7 @@ function navigate(viewName, params = {}) {
 
 function openAiPageWithQuestion(promptText) {
     navigate('ai');
-    switchAiTab('chat');
+    switchAiStudioMode('copilot');
     askAiQuestion(promptText);
 }
 
@@ -505,12 +506,17 @@ function openAiPageWithQuestion(promptText) {
 // Advisor Hub Tab Switcher
 // ==========================================
 function switchAdvisorTab(tabKey) {
+    // Redirect legacy 'ai' key to the dedicated AI view
+    if (tabKey === 'ai') {
+        navigate('ai');
+        return;
+    }
     // Map legacy tab keys to the consolidated 'controls' tab
     if (['wishlist', 'health', 'tools'].includes(tabKey)) {
         tabKey = 'controls';
     }
     state.activeAdvisorTab = tabKey;
-    const tabs = ['ai', '503020', 'runway', 'controls'];
+    const tabs = ['503020', 'runway', 'controls'];
 
     tabs.forEach(k => {
         const btn = document.getElementById(`tab-btn-${k}`);
@@ -521,14 +527,9 @@ function switchAdvisorTab(tabKey) {
 
     const badge = document.getElementById('dash-advisor-status-badge');
     if (badge) {
-        if (tabKey === 'ai') badge.textContent = 'Smart AI Insights & Advice';
-        else if (tabKey === '503020') badge.textContent = 'Cashflow & Budgets';
+        if (tabKey === '503020') badge.textContent = 'Cashflow & Budgets';
         else if (tabKey === 'runway') badge.textContent = 'Runway & Goals';
         else if (tabKey === 'controls') badge.textContent = 'Controls, Audit & Bills';
-    }
-
-    if (tabKey === 'ai') {
-        renderAiStatusBanner();
     }
 }
 
@@ -1458,11 +1459,7 @@ function renderDashboard() {
     renderRecentExpensesTable();
     calculateLatteFactor();
     renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend);
-    if (state.activeAdvisorTab === 'ai') {
-        renderAiStatusBanner();
-        generateLocalAiSpendingAudit(buildFinancialContextPayload());
-    }
-    switchAdvisorTab(state.activeAdvisorTab);
+    switchAdvisorTab(state.activeAdvisorTab || '503020');
 }
 
 // 50/30/20 Rule UI
@@ -2589,19 +2586,6 @@ function generateLocalAiSpendingAudit(ctx, cardsOnly = false) {
         if (summaryEl) {
             summaryEl.textContent = summaryText;
         }
-
-        // Keep Dashboard AI Snapshot Tab synced
-        const dashSnapEl = document.getElementById('dash-ai-snapshot-text');
-        if (dashSnapEl) {
-            dashSnapEl.innerHTML = `<strong class="${verdictClass} d-block mb-1">${escapeHtml(verdict)}</strong><span>${escapeHtml(summaryText)}</span>`;
-        }
-        const dashBadgeEl = document.getElementById('dash-ai-engine-badge');
-        if (dashBadgeEl) {
-            const hasKey = Boolean(getGeminiApiKey());
-            dashBadgeEl.innerHTML = hasKey
-                ? '<i class="bi bi-stars me-1"></i>Gemini AI Ready'
-                : '<i class="bi bi-cpu-fill me-1"></i>Built-in AI';
-        }
     }
 
     // Render Dynamic Insight Cards
@@ -2967,16 +2951,27 @@ function generateLocalAiAnswer(query, ctx) {
 }
 
 // ==========================================
-// Redesigned AI Advisor Tab Functions
+// Redesigned AI Advisor Studio Functions
 // ==========================================
+function switchAiStudioMode(mode) {
+    const isRadar = mode === 'radar';
+    const radarBtn = document.getElementById('ai-mode-btn-radar');
+    const copilotBtn = document.getElementById('ai-mode-btn-copilot');
+    const radarPanel = document.getElementById('ai-studio-mode-radar');
+    const copilotPanel = document.getElementById('ai-studio-mode-copilot');
+
+    if (radarBtn) radarBtn.classList.toggle('active', isRadar);
+    if (copilotBtn) copilotBtn.classList.toggle('active', !isRadar);
+    if (radarPanel) radarPanel.classList.toggle('d-none', !isRadar);
+    if (copilotPanel) copilotPanel.classList.toggle('d-none', isRadar);
+}
+
 function switchAiTab(tabKey) {
-    const tabs = ['audit', 'chat', 'simulator'];
-    tabs.forEach(t => {
-        const btn = document.getElementById(`ai-tab-btn-${t}`);
-        const panel = document.getElementById(`ai-panel-${t}`);
-        if (btn) btn.classList.toggle('active', t === tabKey);
-        if (panel) panel.classList.toggle('d-none', t !== tabKey);
-    });
+    if (tabKey === 'chat' || tabKey === 'copilot') {
+        switchAiStudioMode('copilot');
+    } else {
+        switchAiStudioMode('radar');
+    }
 }
 
 function clearAiChat() {
@@ -2987,13 +2982,39 @@ function clearAiChat() {
                 <div class="cat-avatar cat-avatar-custom flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.95rem;">
                     🤖
                 </div>
-                <div class="ai-bubble-bot p-3 border shadow-xs small" style="max-width: 85%;">
+                <div class="ai-bubble-bot p-3 rounded-3 shadow-xs small" style="max-width: 85%;">
                     <div class="fw-bold text-primary mb-1">Antigravity Financial Advisor</div>
-                    <div>Hello! I have loaded your live financial records. Ask me anything about budgeting, saving, debt payoff strategies, or check if you can afford an upcoming expense.</div>
+                    <div>Hello! I am your Antigravity Copilot. I have analyzed your transactions, budgets, and savings goals. Ask me anything or tap one of the suggested prompts below!</div>
                 </div>
             </div>
         `;
     }
+}
+
+function setSimPrice(val) {
+    const priceInput = document.getElementById('sim-item-price');
+    const rangeInput = document.getElementById('sim-price-range');
+    if (priceInput) priceInput.value = val;
+    if (rangeInput) rangeInput.value = Math.min(val, 50000);
+    runAffordabilitySimulation();
+}
+
+function handleSimRangeChange(val) {
+    const priceInput = document.getElementById('sim-item-price');
+    if (priceInput) priceInput.value = val;
+    runAffordabilitySimulation();
+}
+
+function handleSimPriceInput() {
+    const priceInput = document.getElementById('sim-item-price');
+    const rangeInput = document.getElementById('sim-price-range');
+    const val = parseFloat(priceInput ? priceInput.value : 0) || 0;
+    if (rangeInput) rangeInput.value = Math.min(val, 50000);
+    runAffordabilitySimulation();
+}
+
+function handleSimLiveChange() {
+    runAffordabilitySimulation();
 }
 
 function updateAiHeroMetrics(ctx) {
@@ -3033,8 +3054,8 @@ function updateAiHeroMetrics(ctx) {
             budgetScore = Math.max(0, budgetScore - 7);
         }
     });
-    const wantsPct = ctx.income > 0 ? (ctx.monthlyWants / ctx.income) * 100 : 0;
-    if (wantsPct > 35) budgetScore = Math.max(0, budgetScore - 5);
+    const wantsPctCalc = ctx.income > 0 ? (ctx.monthlyWants / ctx.income) * 100 : 0;
+    if (wantsPctCalc > 35) budgetScore = Math.max(0, budgetScore - 5);
 
     let runwayScore = 0;
     if (runwayMonths >= 6) runwayScore = 25;
@@ -3074,6 +3095,60 @@ function updateAiHeroMetrics(ctx) {
             gradeEl.textContent = 'Needs Care (D)';
         }
     }
+
+    // SVG Radial Dial Animation
+    const circle = document.getElementById('ai-radial-circle');
+    if (circle) {
+        const circumference = 283;
+        const offset = circumference - (circumference * totalScore / 100);
+        circle.style.strokeDashoffset = offset;
+        if (totalScore >= 80) circle.style.stroke = '#10b981';
+        else if (totalScore >= 65) circle.style.stroke = '#4f46e5';
+        else if (totalScore >= 50) circle.style.stroke = '#f59e0b';
+        else circle.style.stroke = '#ef4444';
+    }
+
+    // Telemetry Mini-Bars
+    const barSavings = document.getElementById('ai-bar-savings');
+    const scoreSavings = document.getElementById('ai-radar-score-savings');
+    if (barSavings) barSavings.style.width = `${(savingsScore / 30) * 100}%`;
+    if (scoreSavings) scoreSavings.textContent = `${savingsScore}/30`;
+
+    const barBudget = document.getElementById('ai-bar-budget');
+    const scoreBudget = document.getElementById('ai-radar-score-budget');
+    if (barBudget) barBudget.style.width = `${(budgetScore / 25) * 100}%`;
+    if (scoreBudget) scoreBudget.textContent = `${budgetScore}/25`;
+
+    const barRunway = document.getElementById('ai-bar-runway');
+    const scoreRunway = document.getElementById('ai-radar-score-runway');
+    if (barRunway) barRunway.style.width = `${(runwayScore / 25) * 100}%`;
+    if (scoreRunway) scoreRunway.textContent = `${runwayScore}/25`;
+
+    const weekendScore = Math.max(0, 20 - Math.round((ctx.weekendPct / 100) * 20));
+    const barWeekend = document.getElementById('ai-bar-weekend');
+    const scoreWeekend = document.getElementById('ai-radar-score-weekend');
+    if (barWeekend) barWeekend.style.width = `${(weekendScore / 20) * 100}%`;
+    if (scoreWeekend) scoreWeekend.textContent = `${weekendScore}/20`;
+
+    // 50/30/20 Cashflow Spectrum Bar
+    const totalBase = Math.max(ctx.income, ctx.monthlyExpenses, 1);
+    const needsPct = Math.round((ctx.monthlyNeeds / totalBase) * 100);
+    const wantsPct = Math.round((ctx.monthlyWants / totalBase) * 100);
+    const savingsPct = Math.max(0, 100 - needsPct - wantsPct);
+
+    const specNeeds = document.getElementById('ai-spectrum-bar-needs');
+    const specWants = document.getElementById('ai-spectrum-bar-wants');
+    const specSavings = document.getElementById('ai-spectrum-bar-savings');
+    if (specNeeds) specNeeds.style.width = `${needsPct}%`;
+    if (specWants) specWants.style.width = `${wantsPct}%`;
+    if (specSavings) specSavings.style.width = `${savingsPct}%`;
+
+    const valNeeds = document.getElementById('ai-spec-needs-val');
+    const valWants = document.getElementById('ai-spec-wants-val');
+    const valSavings = document.getElementById('ai-spec-savings-val');
+    if (valNeeds) valNeeds.textContent = `${needsPct}%`;
+    if (valWants) valWants.textContent = `${wantsPct}%`;
+    if (valSavings) valSavings.textContent = `${savingsPct}%`;
 }
 
 function renderAiActionPlan(ctx) {
@@ -3187,13 +3262,16 @@ function runAffordabilitySimulation() {
     const priceInput = document.getElementById('sim-item-price');
     const typeInput = document.getElementById('sim-item-type');
     const resultBox = document.getElementById('sim-result-box');
+    const liveBadge = document.getElementById('sim-live-badge');
 
     const name = (nameInput ? nameInput.value : '').trim() || 'Planned Purchase';
     const price = parseFloat(priceInput ? priceInput.value : 0) || 0;
     const type = typeInput ? typeInput.value : 'unwanted';
 
     if (price <= 0) {
-        showToast("Please enter a valid purchase price.", "warning");
+        if (resultBox) {
+            resultBox.innerHTML = `<div class="text-center text-muted py-2 small">Enter an amount or drag the slider above to test purchase feasibility.</div>`;
+        }
         return;
     }
 
@@ -3217,21 +3295,25 @@ function runAffordabilitySimulation() {
         verdict = "Not Recommended: Clear Credit Card Debt First 🛑";
         badgeClass = "bg-danger";
         alertClass = "border-danger";
+        if (liveBadge) liveBadge.innerHTML = '🔴 Debt Risk';
         explanation = `You have <strong>₹${ctx.creditCardDebt.toLocaleString('en-IN')}</strong> in active credit card debt charging ~40% APR. Spending ₹${price.toLocaleString('en-IN')} on discretionary items compounds interest penalties. Paying off your card gives an instant guaranteed 40% return.`;
     } else if (remainingAfter < 0) {
         verdict = "Deficit Warning: Exceeds Monthly Surplus ⚠️";
         badgeClass = "bg-danger";
         alertClass = "border-danger";
+        if (liveBadge) liveBadge.innerHTML = '🔴 Deficit Warning';
         explanation = `Buying this causes your monthly spending to exceed your income by <strong>₹${Math.abs(remainingAfter).toLocaleString('en-IN')}</strong>. This forces you to dip into savings or borrow.`;
     } else if (type === 'unwanted' && projectedWantsPct > 35) {
         verdict = "Caution: Breaches 50/30/20 Discretionary Cap 🟡";
         badgeClass = "bg-warning text-dark";
         alertClass = "border-warning";
+        if (liveBadge) liveBadge.innerHTML = '🟡 Caution';
         explanation = `This purchase will push your non-essential wants to <strong>${projectedWantsPct.toFixed(1)}%</strong> of your income (above the 30% safe threshold). If this is not urgent, waiting 48 hours is recommended.`;
     } else {
         verdict = "Safe to Buy: Fits Comfortably Within Budget 🟢";
         badgeClass = "bg-success";
         alertClass = "border-success";
+        if (liveBadge) liveBadge.innerHTML = '🟢 Safe to Buy';
         explanation = `You will still have <strong>₹${remainingAfter.toLocaleString('en-IN')}</strong> in uncommitted savings this month, and your 50/30/20 balance remains healthy (${projectedWantsPct.toFixed(1)}% wants).`;
     }
 
@@ -3240,13 +3322,13 @@ function runAffordabilitySimulation() {
         resultBox.innerHTML = `
             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                 <span class="badge ${badgeClass} px-2 py-1 fs-6">${verdict}</span>
-                <span class="text-muted small">Impact Analysis: <strong>${escapeHtml(name)}</strong></span>
+                <span class="text-muted small">Impact Analysis: <strong>${escapeHtml(name)}</strong> (₹${price.toLocaleString('en-IN')})</span>
             </div>
             <p class="small text-dark mb-3" style="line-height: 1.55;">${explanation}</p>
             <div class="row g-2 mb-3 text-center">
                 <div class="col-4">
                     <div class="p-2 border rounded-3 bg-light">
-                        <div class="text-muted small" style="font-size: 0.7rem;">Labor Cost</div>
+                        <div class="text-muted small" style="font-size: 0.7rem;">Labor Time Cost</div>
                         <strong class="small text-dark">${hoursOfWork} Hours</strong>
                     </div>
                 </div>
@@ -3300,15 +3382,11 @@ function addSimulatorItemToWishlist(name, price) {
 // ==========================================
 function renderRecentExpensesTable() {
     const recentListContainer = document.getElementById('dash-recent-list');
-    const recentTable = document.getElementById('dash-recent-table');
     const recentList = state.expenses.slice(0, 5);
 
     if (recentList.length === 0) {
         if (recentListContainer) {
             recentListContainer.innerHTML = `<div class="text-center text-muted py-4 small">No expenses logged yet. Tap "Add Expense" to get started!</div>`;
-        }
-        if (recentTable) {
-            recentTable.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No expenses logged yet.</td></tr>`;
         }
         return;
     }
@@ -3349,20 +3427,6 @@ function renderRecentExpensesTable() {
             `;
         }).join('');
     }
-
-    // Fallback table placeholder
-    if (recentTable) {
-        recentTable.innerHTML = recentList.map(exp => `
-            <tr>
-                <td>${formatDateDisplay(exp.date)}</td>
-                <td>${exp.category}</td>
-                <td>${escapeHtml(exp.description || '-')}</td>
-                <td>${exp.expense_type}</td>
-                <td>₹${Number(exp.amount).toFixed(2)}</td>
-                <td><button onclick="deleteExpense('${exp.id}')">Del</button></td>
-            </tr>
-        `).join('');
-    }
 }
 
 // ==========================================
@@ -3395,7 +3459,6 @@ function resetFilters() {
 
 function renderExpensesTable() {
     const listContainer = document.getElementById('expenses-full-list');
-    const tableBody = document.getElementById('expenses-full-table');
     const { category, type, search, dateRange } = state.filter;
 
     const now = new Date();
@@ -3437,7 +3500,6 @@ function renderExpensesTable() {
 
     if (filtered.length === 0) {
         if (listContainer) listContainer.innerHTML = `<div class="text-center text-muted py-4 small">No matching expenses found.</div>`;
-        if (tableBody) tableBody.innerHTML = `<tr><td colspan="6" class="text-center text-muted py-4">No matching expenses found.</td></tr>`;
         return;
     }
 
@@ -3475,19 +3537,6 @@ function renderExpensesTable() {
                 </div>
             `;
         }).join('');
-    }
-
-    if (tableBody) {
-        tableBody.innerHTML = filtered.map(exp => `
-            <tr>
-                <td>${formatDateDisplay(exp.date)}</td>
-                <td>${exp.category}</td>
-                <td>${escapeHtml(exp.description || '-')}</td>
-                <td>${exp.expense_type}</td>
-                <td>₹${Number(exp.amount).toFixed(2)}</td>
-                <td><button onclick="deleteExpense('${exp.id}')">Del</button></td>
-            </tr>
-        `).join('');
     }
 }
 
@@ -4366,7 +4415,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const unauthControls = document.getElementById('nav-unauth-controls');
     const authDropdown = document.getElementById('nav-user-dropdown');
-    const authLinks = document.getElementById('nav-authenticated-links');
     const bottomNav = document.getElementById('bottom-nav');
 
     if (isFirebaseReady && auth) {
@@ -4377,7 +4425,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (unauthControls) unauthControls.classList.add('d-none');
                 if (authDropdown) authDropdown.classList.remove('d-none');
-                if (authLinks) authLinks.classList.remove('d-none');
                 if (bottomNav) bottomNav.classList.remove('d-none');
 
                 setupUserDataListeners(user.uid);
