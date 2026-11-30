@@ -319,14 +319,25 @@
 
                     <!-- Modern Fintech Hero Balance Card -->
                     <div class="fintech-hero-card">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
+                        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-1">
                             <div class="d-flex align-items-center gap-2">
                                 <i class="bi bi-person-circle fs-5 opacity-75"></i>
                                 <span class="small fw-semibold">Hi, <span id="dash-user-name">User</span> 👋</span>
                             </div>
-                            <span id="dash-current-month"
-                                class="badge rounded-pill bg-white bg-opacity-25 py-1 px-2 fw-normal"
-                                style="font-size: 0.72rem;">this month</span>
+                            <div class="d-flex align-items-center gap-1">
+                                <button type="button" class="btn btn-sm text-white p-0 px-1 opacity-75" onclick="changeDashboardMonth(-1)" title="Previous Month">
+                                    <i class="bi bi-chevron-left"></i>
+                                </button>
+                                <span id="dash-current-month"
+                                    class="badge rounded-pill bg-white bg-opacity-25 py-1 px-2 fw-normal"
+                                    style="font-size: 0.72rem;">this month</span>
+                                <button type="button" class="btn btn-sm text-white p-0 px-1 opacity-75" onclick="changeDashboardMonth(1)" title="Next Month">
+                                    <i class="bi bi-chevron-right"></i>
+                                </button>
+                                <button type="button" id="btn-dash-today" class="btn btn-sm btn-light py-0 px-2 rounded-pill d-none" style="font-size: 0.65rem;" onclick="resetDashboardMonth()">
+                                    Today
+                                </button>
+                            </div>
                         </div>
 
                         <div class="my-2">
@@ -406,8 +417,71 @@
                         </div>
                     </div>
 
-                    <!-- ADVISOR SUITE HUB (Interactive Segmented Tabs) -->
+                    <!-- Quick-Add Common Expense Chips (Horizontally Scrollable) -->
+                    <div class="card mb-3 border-0 shadow-sm">
+                        <div class="card-body p-2 p-md-3">
+                            <div class="d-flex justify-content-between align-items-center mb-2">
+                                <span class="fw-bold small"><i
+                                        class="bi bi-lightning-charge text-warning me-1"></i>Quick Add</span>
+                                <small class="text-muted">Swipe & tap</small>
+                            </div>
+                            <div class="chips-scroll-container d-flex flex-nowrap gap-2 py-1">
+                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
+                                    onclick="quickAddExpense(500, 'Food', 'wanted', 'Veggies & Groceries')">
+                                    🥦 +₹500 Veggies
+                                </button>
+                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
+                                    onclick="quickAddExpense(299, 'Bills', 'wanted', 'Mobile Recharge')">
+                                    📱 +₹299 Recharge
+                                </button>
+                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
+                                    onclick="quickAddExpense(2000, 'Debt', 'wanted', 'Credit Card Bill')">
+                                    💳 +₹2000 CC Bill
+                                </button>
+                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
+                                    onclick="quickAddExpense(5000, 'Investments', 'wanted', 'Gold / Silver / Savings')">
+                                    🪙 +₹5000 Gold/SIP
+                                </button>
+                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
+                                    onclick="quickAddExpense(500, 'Gifts', 'unwanted', 'Gift / Celebration')">
+                                    🎁 +₹500 Gift
+                                </button>
+                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
+                                    onclick="quickAddExpense(150, 'Transportation', 'wanted', 'Auto/Cab')">
+                                    🚗 +₹150 Cab
+                                </button>
+                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
+                                    onclick="quickAddExpense(50, 'Food', 'wanted', 'Chai & Snacks')">
+                                    ☕ +₹50 Tea
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Recent Expenses (Mobile Card List + Desktop Responsive) -->
                     <div class="card border-0 shadow-sm mb-3">
+                        <div
+                            class="card-header bg-transparent d-flex justify-content-between align-items-center py-2 px-3">
+                            <h6 class="mb-0 fw-bold small"><i class="bi bi-clock-history me-2"></i>Recent Expenses</h6>
+                            <a href="#" onclick="navigate('expenses'); return false;"
+                                class="text-decoration-none small">
+                                View All <i class="bi bi-chevron-right ms-1"></i>
+                            </a>
+                        </div>
+                        <div class="card-body p-0">
+                            <div id="dash-recent-list">
+                                <div class="text-center text-muted py-4 small">No expenses logged yet. Tap "Add Expense"
+                                    to get started!</div>
+                            </div>
+                            <!-- Hidden table placeholder for ID integrity -->
+                            <div class="d-none">
+                                <tbody id="dash-recent-table"></tbody>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- ADVISOR SUITE HUB (Interactive Segmented Tabs) -->
+                    <div class="card border-0 shadow-sm mb-4">
                         <div class="card-header bg-transparent border-0 pb-0 pt-3 px-3">
                             <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                                 <h6 class="fw-bold mb-0"><i class="bi bi-briefcase text-primary me-2"></i>Wealth Advisor
@@ -416,7 +490,7 @@
                                     id="dash-advisor-status-badge">Balanced</span>
                             </div>
 
-                            <!-- Scrollable Segmented Tab Switcher -->
+                            <!-- Scrollable Segmented Tab Switcher (4 Focused Tabs) -->
                             <div class="nav-scroller py-1 mb-2">
                                 <ul class="nav nav-pills nav-fill flex-nowrap gap-1 p-1 bg-light rounded-3"
                                     id="advisorTabs" role="tablist">
@@ -429,31 +503,19 @@
                                     <li class="nav-item">
                                         <button class="nav-link py-1 px-3 small fw-semibold text-nowrap"
                                             id="tab-btn-503020" onclick="switchAdvisorTab('503020')">
-                                            <i class="bi bi-pie-chart-fill me-1"></i> 50/30/20 & Budgets
+                                            <i class="bi bi-pie-chart-fill me-1"></i> Budgets & 50/30/20
                                         </button>
                                     </li>
                                     <li class="nav-item">
                                         <button class="nav-link py-1 px-3 small fw-semibold text-nowrap"
                                             id="tab-btn-runway" onclick="switchAdvisorTab('runway')">
-                                            <i class="bi bi-shield-check me-1"></i> Runway & Goals
+                                            <i class="bi bi-shield-check me-1"></i> Goals & Runway
                                         </button>
                                     </li>
                                     <li class="nav-item">
                                         <button class="nav-link py-1 px-3 small fw-semibold text-nowrap"
-                                            id="tab-btn-wishlist" onclick="switchAdvisorTab('wishlist')">
-                                            <i class="bi bi-hourglass-split me-1"></i> 48h Wishlist
-                                        </button>
-                                    </li>
-                                    <li class="nav-item">
-                                        <button class="nav-link py-1 px-3 small fw-semibold text-nowrap"
-                                            id="tab-btn-health" onclick="switchAdvisorTab('health')">
-                                            <i class="bi bi-heart-pulse me-1"></i> Health Audit
-                                        </button>
-                                    </li>
-                                    <li class="nav-item">
-                                        <button class="nav-link py-1 px-3 small fw-semibold text-nowrap"
-                                            id="tab-btn-tools" onclick="switchAdvisorTab('tools')">
-                                            <i class="bi bi-calculator me-1"></i> Latte Factor
+                                            id="tab-btn-controls" onclick="switchAdvisorTab('controls')">
+                                            <i class="bi bi-sliders2 me-1"></i> Controls & Tools
                                         </button>
                                     </li>
                                 </ul>
@@ -691,29 +753,33 @@
                                 </div>
                             </div>
 
-                            <!-- PANEL 3: 48h Wishlist -->
-                            <div id="panel-tab-wishlist" class="advisor-panel d-none">
-                                <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                                    <div>
-                                        <span class="fw-bold small">48-Hour Impulse Cooling-Off List</span>
-                                        <div class="text-muted" style="font-size: 0.75rem;">Waiting 48 hours curbs 80%
-                                            of regret purchases.</div>
+                            <!-- PANEL 3: Controls & Tools (48h Wishlist + Health Audit + Latte Factor + Bills) -->
+                            <div id="panel-tab-controls" class="advisor-panel d-none">
+                                <!-- Section A: 48h Wishlist -->
+                                <div class="mb-4">
+                                    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                                        <div>
+                                            <span class="fw-bold small">48-Hour Impulse Cooling-Off List</span>
+                                            <div class="text-muted" style="font-size: 0.75rem;">Waiting 48 hours curbs 80%
+                                                of regret purchases.</div>
+                                        </div>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <span class="badge bg-warning text-dark py-1 px-2 fw-bold">
+                                                Saved: <span id="dash-wishlist-saved">₹0</span>
+                                            </span>
+                                            <button class="btn btn-primary btn-sm py-1 px-2"
+                                                onclick="showAddWishlistModal()">
+                                                <i class="bi bi-plus-lg me-1"></i>Pause Buy
+                                            </button>
+                                        </div>
                                     </div>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <span class="badge bg-warning text-dark py-1 px-2 fw-bold">
-                                            Saved: <span id="dash-wishlist-saved">₹0</span>
-                                        </span>
-                                        <button class="btn btn-primary btn-sm py-1 px-2"
-                                            onclick="showAddWishlistModal()">
-                                            <i class="bi bi-plus-lg me-1"></i>Pause Buy
-                                        </button>
-                                    </div>
+                                    <div id="dash-wishlist-container" class="row g-2"></div>
                                 </div>
-                                <div id="dash-wishlist-container" class="row g-2"></div>
-                            </div>
 
-                            <!-- PANEL 4: Financial Health Audit & Spending Controls -->
-                            <div id="panel-tab-health" class="advisor-panel d-none">
+                                <hr class="my-3">
+
+                                <!-- Section B: Financial Health Audit & Spending Controls -->
+                                <div class="mb-4">
                                 <div class="row g-3">
                                     <!-- Health Score & Breakdown -->
                                     <div class="col-md-5 border-end-md">
@@ -801,11 +867,12 @@
                                         </div>
                                     </div>
                                 </div>
-                            </div>
 
-                            <!-- PANEL 5: Latte Factor & Bills -->
-                            <div id="panel-tab-tools" class="advisor-panel d-none">
-                                <!-- Latte Factor -->
+                                <hr class="my-3">
+
+                                <!-- Section C: Latte Factor & Recurring Bills -->
+                                <div>
+                                    <!-- Latte Factor -->
                                 <div class="mb-4">
                                     <div class="d-flex justify-content-between align-items-center mb-2">
                                         <span class="fw-bold small"><i class="bi bi-calculator text-info me-1"></i>Latte
@@ -884,69 +951,7 @@
                                     </div>
                                     <div id="dash-subscriptions-list" class="row g-2"></div>
                                 </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Quick-Add Common Expense Chips (Horizontally Scrollable) -->
-                    <div class="card mb-3 border-0 shadow-sm">
-                        <div class="card-body p-2 p-md-3">
-                            <div class="d-flex justify-content-between align-items-center mb-2">
-                                <span class="fw-bold small"><i
-                                        class="bi bi-lightning-charge text-warning me-1"></i>Quick Add</span>
-                                <small class="text-muted">Swipe & tap</small>
-                            </div>
-                            <div class="chips-scroll-container d-flex flex-nowrap gap-2 py-1">
-                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                    onclick="quickAddExpense(500, 'Food', 'wanted', 'Veggies & Groceries')">
-                                    🥦 +₹500 Veggies
-                                </button>
-                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                    onclick="quickAddExpense(299, 'Bills', 'wanted', 'Mobile Recharge')">
-                                    📱 +₹299 Recharge
-                                </button>
-                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                    onclick="quickAddExpense(2000, 'Debt', 'wanted', 'Credit Card Bill')">
-                                    💳 +₹2000 CC Bill
-                                </button>
-                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                    onclick="quickAddExpense(5000, 'Investments', 'wanted', 'Gold / Silver / Savings')">
-                                    🪙 +₹5000 Gold/SIP
-                                </button>
-                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                    onclick="quickAddExpense(500, 'Gifts', 'unwanted', 'Gift / Celebration')">
-                                    🎁 +₹500 Gift
-                                </button>
-                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                    onclick="quickAddExpense(150, 'Transportation', 'wanted', 'Auto/Cab')">
-                                    🚗 +₹150 Cab
-                                </button>
-                                <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                    onclick="quickAddExpense(50, 'Food', 'wanted', 'Chai & Snacks')">
-                                    ☕ +₹50 Tea
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Recent Expenses (Mobile Card List + Desktop Responsive) -->
-                    <div class="card border-0 shadow-sm mb-4">
-                        <div
-                            class="card-header bg-transparent d-flex justify-content-between align-items-center py-2 px-3">
-                            <h6 class="mb-0 fw-bold small"><i class="bi bi-clock-history me-2"></i>Recent Expenses</h6>
-                            <a href="#" onclick="navigate('expenses'); return false;"
-                                class="text-decoration-none small">
-                                View All <i class="bi bi-chevron-right ms-1"></i>
-                            </a>
-                        </div>
-                        <div class="card-body p-0">
-                            <div id="dash-recent-list">
-                                <div class="text-center text-muted py-4 small">No expenses logged yet. Tap "Add Expense"
-                                    to get started!</div>
-                            </div>
-                            <!-- Hidden table placeholder for ID integrity -->
-                            <div class="d-none">
-                                <tbody id="dash-recent-table"></tbody>
+                                </div>
                             </div>
                         </div>
                     </div>
@@ -1056,7 +1061,9 @@
                                 <div class="mb-4">
                                     <label class="form-label small fw-semibold">Description / Notes (Optional)</label>
                                     <input type="text" class="form-control" id="expense-desc"
-                                        placeholder="e.g. Grocery run at DMart">
+                                        placeholder="e.g. Grocery run at DMart"
+                                        oninput="autoDetectCategoryFromDesc(this.value)">
+                                    <div class="form-text small text-muted" id="auto-cat-hint"></div>
                                 </div>
 
                                 <div class="d-grid gap-2">
@@ -1251,7 +1258,14 @@
                     <!-- Chart Container -->
                     <div class="card border-0 shadow-sm mb-3">
                         <div class="card-body p-3">
-                            <h6 class="card-title fw-bold" id="reports-chart-title">Expenses by Category</h6>
+                            <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                                <h6 class="card-title fw-bold mb-0" id="reports-chart-title">Expenses by Category</h6>
+                                <select class="form-select form-select-sm w-auto" id="reports-month-filter" onchange="renderReportsChart()">
+                                    <option value="all">All Time</option>
+                                    <option value="current">This Month</option>
+                                    <option value="last">Last Month</option>
+                                </select>
+                            </div>
                             <div class="chart-container" style="height: 300px; position: relative;">
                                 <canvas id="reportsCanvas"></canvas>
                             </div>
@@ -1327,10 +1341,37 @@
             <!-- ========================================== -->
             <section id="view-settings" class="app-view d-none">
                 <div class="p-2 p-sm-3">
-                    <h5 class="fw-bold mb-3">
+                    <h5 class="fw-bold mb-2">
                         <i class="bi bi-gear text-primary me-2"></i>Settings & Wealth Profile
                     </h5>
 
+                    <!-- Settings Segmented Tabs -->
+                    <div class="nav-scroller py-1 mb-3">
+                        <ul class="nav nav-pills nav-fill flex-nowrap gap-1 p-1 bg-light rounded-3 shadow-xs" id="settingsTabs" role="tablist">
+                            <li class="nav-item">
+                                <button type="button" class="nav-link active py-1 px-3 small fw-semibold text-nowrap" id="set-btn-profile" onclick="switchSettingsTab('profile')">
+                                    <i class="bi bi-person me-1"></i> Profile & Goals
+                                </button>
+                            </li>
+                            <li class="nav-item">
+                                <button type="button" class="nav-link py-1 px-3 small fw-semibold text-nowrap" id="set-btn-categories" onclick="switchSettingsTab('categories')">
+                                    <i class="bi bi-tags me-1"></i> Categories & Limits
+                                </button>
+                            </li>
+                            <li class="nav-item">
+                                <button type="button" class="nav-link py-1 px-3 small fw-semibold text-nowrap" id="set-btn-ai" onclick="switchSettingsTab('ai')">
+                                    <i class="bi bi-robot me-1"></i> AI & Guardrails
+                                </button>
+                            </li>
+                            <li class="nav-item">
+                                <button type="button" class="nav-link py-1 px-3 small fw-semibold text-nowrap" id="set-btn-backup" onclick="switchSettingsTab('backup')">
+                                    <i class="bi bi-shield-lock me-1"></i> Backup & Security
+                                </button>
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div id="settings-tab-profile" class="settings-panel">
                     <!-- Profile & Income Card -->
                     <div class="card border-0 shadow-sm mb-3">
                         <div class="card-body p-3 p-md-4">
@@ -1385,6 +1426,9 @@
                         </div>
                     </div>
 
+                    </div>
+
+                    <div id="settings-tab-categories" class="settings-panel d-none">
                     <!-- Custom Categories Manager Card -->
                     <div class="card border-0 shadow-sm mb-3">
                         <div class="card-body p-3 p-md-4">
@@ -1428,6 +1472,9 @@
                         </div>
                     </div>
 
+                    </div>
+
+                    <div id="settings-tab-ai" class="settings-panel d-none">
                     <!-- AI Financial Advisor Configuration (Google Gemini) -->
                     <div class="card border-0 shadow-sm mb-3">
                         <div class="card-body p-3 p-md-4">
@@ -1488,19 +1535,26 @@
                         </div>
                     </div>
 
+                    </div>
+
+                    <div id="settings-tab-backup" class="settings-panel d-none">
                     <!-- Data Backup & Export Card -->
                     <div class="card border-0 shadow-sm mb-3">
                         <div class="card-body p-3 p-md-4">
                             <h6 class="fw-bold mb-2"><i class="bi bi-cloud-arrow-down text-info me-2"></i>Data Export &
                                 Backup</h6>
-                            <p class="text-muted small mb-3">Download your records anytime.</p>
+                            <p class="text-muted small mb-3">Download or restore your complete financial backup anytime.</p>
                             <div class="d-flex flex-wrap gap-2">
                                 <button class="btn btn-outline-primary btn-sm" onclick="exportExpensesCSV()">
-                                    <i class="bi bi-file-earmark-spreadsheet me-1"></i> CSV
+                                    <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export CSV
                                 </button>
                                 <button class="btn btn-outline-secondary btn-sm" onclick="exportExpensesJSON()">
-                                    <i class="bi bi-filetype-json me-1"></i> JSON
+                                    <i class="bi bi-filetype-json me-1"></i> Export JSON
                                 </button>
+                                <button class="btn btn-outline-success btn-sm" onclick="triggerImportJSON()">
+                                    <i class="bi bi-cloud-arrow-up me-1"></i> Restore JSON
+                                </button>
+                                <input type="file" id="import-json-input" accept=".json,application/json" class="d-none" onchange="handleImportJSON(event)">
                             </div>
                         </div>
                     </div>
@@ -1516,6 +1570,7 @@
                                 <i class="bi bi-shield-lock me-1"></i> Clear All My Expenses
                             </button>
                         </div>
+                    </div>
                     </div>
 
                 </div>
@@ -1823,6 +1878,7 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <form onsubmit="handleCreateCustomCategory(event)">
+                    <input type="hidden" id="edit-cat-id" value="">
                     <div class="modal-body p-3">
                         <!-- Category Name -->
                         <div class="mb-3">
@@ -1931,7 +1987,7 @@
                     </div>
                     <div class="modal-footer py-2 px-3">
                         <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
-                        <button type="submit" class="btn btn-primary btn-sm fw-semibold">
+                        <button type="submit" class="btn btn-primary btn-sm fw-semibold" id="btn-save-category">
                             <i class="bi bi-check-lg me-1"></i>Create Category
                         </button>
                     </div>

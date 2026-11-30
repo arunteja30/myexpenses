@@ -61,6 +61,10 @@ const state = {
     activeView: "landing",
     authMode: "login",
     activeAdvisorTab: "ai",
+    selectedMonth: {
+        month: new Date().getMonth(),
+        year: new Date().getFullYear()
+    },
     reportsChart: null,
     filter: {
         category: "",
@@ -106,7 +110,8 @@ const STORAGE_KEYS = {
     NET_WORTH: 'myexpenses_data_networth',
     GUEST_USER: 'myexpenses_guest_user',
     GEMINI_KEY: 'myexpenses_gemini_key',
-    CUSTOM_CATEGORIES: 'myexpenses_data_custom_categories'
+    CUSTOM_CATEGORIES: 'myexpenses_data_custom_categories',
+    VISITED: 'myexpenses_visited'
 };
 
 function getOrCreateGuestUser() {
@@ -488,8 +493,12 @@ function navigate(viewName, params = {}) {
 // Advisor Hub Tab Switcher
 // ==========================================
 function switchAdvisorTab(tabKey) {
+    // Map legacy tab keys to the consolidated 'controls' tab
+    if (['wishlist', 'health', 'tools'].includes(tabKey)) {
+        tabKey = 'controls';
+    }
     state.activeAdvisorTab = tabKey;
-    const tabs = ['ai', '503020', 'runway', 'wishlist', 'health', 'tools'];
+    const tabs = ['ai', '503020', 'runway', 'controls'];
 
     tabs.forEach(k => {
         const btn = document.getElementById(`tab-btn-${k}`);
@@ -501,16 +510,24 @@ function switchAdvisorTab(tabKey) {
     const badge = document.getElementById('dash-advisor-status-badge');
     if (badge) {
         if (tabKey === 'ai') badge.textContent = 'Smart AI Insights & Advice';
-        else if (tabKey === '503020') badge.textContent = 'Cashflow Allocation';
-        else if (tabKey === 'runway') badge.textContent = 'Emergency Runway';
-        else if (tabKey === 'wishlist') badge.textContent = 'Impulse Control';
-        else if (tabKey === 'health') badge.textContent = 'Health Audit & Controls';
-        else if (tabKey === 'tools') badge.textContent = 'Latte Factor & Bills';
+        else if (tabKey === '503020') badge.textContent = 'Cashflow & Budgets';
+        else if (tabKey === 'runway') badge.textContent = 'Runway & Goals';
+        else if (tabKey === 'controls') badge.textContent = 'Controls, Audit & Bills';
     }
 
     if (tabKey === 'ai') {
         renderAiStatusBanner();
     }
+}
+
+function switchSettingsTab(tabKey) {
+    const tabs = ['profile', 'categories', 'ai', 'backup'];
+    tabs.forEach(k => {
+        const btn = document.getElementById(`set-btn-${k}`);
+        const panel = document.getElementById(`settings-tab-${k}`);
+        if (btn) btn.classList.toggle('active', k === tabKey);
+        if (panel) panel.classList.toggle('d-none', k !== tabKey);
+    });
 }
 
 // ==========================================
@@ -686,9 +703,14 @@ function renderCustomCategoriesManager() {
                                     </div>
                                 </div>
                             </div>
-                            <button type="button" class="btn btn-sm btn-link text-danger p-1 ms-1 flex-shrink-0" title="Delete Category" onclick="handleDeleteCustomCategory('${cat.id}')">
-                                <i class="bi bi-trash"></i>
-                            </button>
+                            <div class="d-flex align-items-center gap-1 flex-shrink-0 ms-1">
+                                <button type="button" class="btn btn-sm btn-link text-primary p-1" title="Edit Category" onclick="openEditCategoryModal('${cat.id}')">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-link text-danger p-1" title="Delete Category" onclick="handleDeleteCustomCategory('${cat.id}')">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
                         </div>
                     </div>
                 `;
@@ -722,12 +744,18 @@ function openAddCategoryModal(prefillName = '') {
     const modalEl = document.getElementById('addCategoryModal');
     if (!modalEl) return;
 
+    const editIdInput = document.getElementById('edit-cat-id');
+    const titleEl = document.getElementById('addCategoryModalLabel');
+    const saveBtn = document.getElementById('btn-save-category');
     const nameInput = document.getElementById('new-cat-name');
     const budgetInput = document.getElementById('new-cat-budget');
     const emojiInput = document.getElementById('new-cat-emoji');
     const customEmojiInput = document.getElementById('new-cat-custom-emoji');
     const previewBadge = document.getElementById('new-cat-emoji-preview');
 
+    if (editIdInput) editIdInput.value = '';
+    if (titleEl) titleEl.innerHTML = '<i class="bi bi-folder-plus text-primary me-2"></i>Create Custom Category';
+    if (saveBtn) saveBtn.innerHTML = '<i class="bi bi-check-lg me-1"></i>Create Category';
     if (nameInput) nameInput.value = prefillName;
     if (budgetInput) budgetInput.value = '';
     if (emojiInput) emojiInput.value = '🏷️';
@@ -739,6 +767,52 @@ function openAddCategoryModal(prefillName = '') {
     });
     const radWanted = document.getElementById('new-cat-type-wanted');
     if (radWanted) radWanted.checked = true;
+
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+        setTimeout(() => {
+            if (nameInput) nameInput.focus();
+        }, 300);
+    }
+}
+
+function openEditCategoryModal(id) {
+    const cat = (state.customCategories || []).find(c => c.id === id);
+    if (!cat) return;
+
+    const modalEl = document.getElementById('addCategoryModal');
+    if (!modalEl) return;
+
+    const editIdInput = document.getElementById('edit-cat-id');
+    const titleEl = document.getElementById('addCategoryModalLabel');
+    const saveBtn = document.getElementById('btn-save-category');
+    const nameInput = document.getElementById('new-cat-name');
+    const budgetInput = document.getElementById('new-cat-budget');
+    const emojiInput = document.getElementById('new-cat-emoji');
+    const customEmojiInput = document.getElementById('new-cat-custom-emoji');
+    const previewBadge = document.getElementById('new-cat-emoji-preview');
+
+    if (editIdInput) editIdInput.value = cat.id;
+    if (titleEl) titleEl.innerHTML = '<i class="bi bi-pencil-square text-primary me-2"></i>Edit Custom Category';
+    if (saveBtn) saveBtn.innerHTML = '<i class="bi bi-check-lg me-1"></i>Update Category';
+    if (nameInput) nameInput.value = cat.name;
+    if (budgetInput) budgetInput.value = state.budgets[cat.name] ? state.budgets[cat.name] : '';
+    const emoji = cat.emoji || '🏷️';
+    if (emojiInput) emojiInput.value = emoji;
+    if (customEmojiInput) customEmojiInput.value = '';
+    if (previewBadge) previewBadge.textContent = `Selected: ${emoji}`;
+
+    document.querySelectorAll('.emoji-chip-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.textContent.trim() === emoji);
+    });
+    const radWanted = document.getElementById('new-cat-type-wanted');
+    const radUnwanted = document.getElementById('new-cat-type-unwanted');
+    if (cat.defaultType === 'unwanted') {
+        if (radUnwanted) radUnwanted.checked = true;
+    } else {
+        if (radWanted) radWanted.checked = true;
+    }
 
     if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
         const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
@@ -799,6 +873,8 @@ async function handleCreateCustomCategory(e) {
     e.preventDefault();
     if (!state.user) state.user = getOrCreateGuestUser();
 
+    const editIdInput = document.getElementById('edit-cat-id');
+    const editId = editIdInput ? editIdInput.value.trim() : '';
     const nameInput = document.getElementById('new-cat-name');
     const emojiInput = document.getElementById('new-cat-emoji');
     const budgetInput = document.getElementById('new-cat-budget');
@@ -815,27 +891,57 @@ async function handleCreateCustomCategory(e) {
     }
 
     const all = getAllCategories();
-    if (all.some(c => c.name.toLowerCase() === name.toLowerCase())) {
+    if (all.some(c => c.name.toLowerCase() === name.toLowerCase() && c.id !== editId)) {
         showToast(`Category "${name}" already exists!`, "warning");
         return;
     }
 
-    const newCategory = {
-        id: 'cat_custom_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-        name: name,
-        emoji: emoji,
-        defaultType: defaultType,
-        createdAt: new Date().toISOString()
-    };
-
     if (!Array.isArray(state.customCategories)) {
         state.customCategories = [];
     }
-    state.customCategories.push(newCategory);
+
+    let actionLabel = 'created';
+    if (editId) {
+        const existingIdx = state.customCategories.findIndex(c => c.id === editId);
+        if (existingIdx !== -1) {
+            const oldName = state.customCategories[existingIdx].name;
+            state.customCategories[existingIdx] = {
+                ...state.customCategories[existingIdx],
+                name,
+                emoji,
+                defaultType,
+                updatedAt: new Date().toISOString()
+            };
+            // Migrate existing expenses & budget if category was renamed
+            if (oldName !== name) {
+                state.expenses.forEach(exp => {
+                    if (exp.category === oldName) exp.category = name;
+                });
+                persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+                if (state.budgets[oldName]) {
+                    if (budget <= 0) state.budgets[name] = state.budgets[oldName];
+                    delete state.budgets[oldName];
+                }
+            }
+            actionLabel = 'updated';
+        }
+    } else {
+        state.customCategories.push({
+            id: 'cat_custom_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+            name: name,
+            emoji: emoji,
+            defaultType: defaultType,
+            createdAt: new Date().toISOString()
+        });
+    }
+
     persistLocalData(STORAGE_KEYS.CUSTOM_CATEGORIES, state.customCategories);
 
     if (budget > 0) {
         state.budgets[name] = budget;
+        persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
+    } else if (editId && state.budgets[name]) {
+        delete state.budgets[name];
         persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
     }
 
@@ -843,9 +949,10 @@ async function handleCreateCustomCategory(e) {
     renderCustomCategoriesManager();
     renderCategoryLimitsInputs();
     updateBudgetsUI();
+    if (state.activeView === 'dashboard') renderDashboard();
 
     const expCatSelect = document.getElementById('expense-category');
-    if (expCatSelect) {
+    if (expCatSelect && !editId) {
         expCatSelect.value = name;
         handleCategorySelectChange(expCatSelect);
     }
@@ -856,14 +963,12 @@ async function handleCreateCustomCategory(e) {
         if (modal) modal.hide();
     }
 
-    showToast(`Category "${name}" created!`, "success");
+    showToast(`Category "${name}" ${actionLabel}!`, "success");
 
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
         try {
             await db.ref(`users/${state.user.uid}/customCategories`).set(state.customCategories);
-            if (budget > 0) {
-                await db.ref(`users/${state.user.uid}/budgets`).set(state.budgets);
-            }
+            await db.ref(`users/${state.user.uid}/budgets`).set(state.budgets);
         } catch (err) {
             console.warn("Cloud custom category save failed:", err);
         }
@@ -1184,13 +1289,42 @@ function updateBudgetsUI() {
 // ==========================================
 // Dashboard Computations & Mobile Hub
 // ==========================================
+function changeDashboardMonth(delta) {
+    if (!state.selectedMonth) {
+        const now = new Date();
+        state.selectedMonth = { month: now.getMonth(), year: now.getFullYear() };
+    }
+    let m = state.selectedMonth.month + delta;
+    let y = state.selectedMonth.year;
+    if (m < 0) {
+        m = 11;
+        y -= 1;
+    } else if (m > 11) {
+        m = 0;
+        y += 1;
+    }
+    state.selectedMonth = { month: m, year: y };
+    renderDashboard();
+}
+
+function resetDashboardMonth() {
+    const now = new Date();
+    state.selectedMonth = { month: now.getMonth(), year: now.getFullYear() };
+    renderDashboard();
+}
+
 function renderDashboard() {
     const now = new Date();
-    const currentMonth = now.getMonth();
-    const currentYear = now.getFullYear();
+    const sel = state.selectedMonth || { month: now.getMonth(), year: now.getFullYear() };
+    const currentMonth = sel.month;
+    const currentYear = sel.year;
+    const isCurrentCalendarMonth = (currentMonth === now.getMonth() && currentYear === now.getFullYear());
 
     const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-    document.getElementById('dash-current-month').textContent = `${monthNames[currentMonth]} ${currentYear}`;
+    const monthBadge = document.getElementById('dash-current-month');
+    if (monthBadge) monthBadge.textContent = `${monthNames[currentMonth]} ${currentYear}`;
+    const todayBtn = document.getElementById('btn-dash-today');
+    if (todayBtn) todayBtn.classList.toggle('d-none', isCurrentCalendarMonth);
 
     let monthlyExpenses = 0;
     let monthlyNeeds = 0;
@@ -1228,8 +1362,8 @@ function renderDashboard() {
 
     // Spending Pace, Safe-to-Spend Velocity & Forecast
     const totalDaysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
-    const daysElapsed = Math.max(now.getDate(), 1);
-    const daysRemaining = Math.max(1, totalDaysInMonth - daysElapsed + 1);
+    const daysElapsed = isCurrentCalendarMonth ? Math.max(now.getDate(), 1) : totalDaysInMonth;
+    const daysRemaining = isCurrentCalendarMonth ? Math.max(1, totalDaysInMonth - daysElapsed + 1) : 1;
     const dailyPace = monthlyExpenses / daysElapsed;
     const projectedSpend = dailyPace * totalDaysInMonth;
     const projectedSavings = income - projectedSpend;
@@ -2045,22 +2179,34 @@ function renderSubscriptions() {
         return;
     }
 
-    const todayDate = new Date().getDate();
+    const now = new Date();
+    const todayDate = now.getDate();
+    const curMonth = now.getMonth();
+    const curYear = now.getFullYear();
 
     container.innerHTML = subs.map(sub => {
         const dueDay = Number(sub.due_day) || 1;
         const daysLeft = dueDay >= todayDate ? dueDay - todayDate : (30 - todayDate + dueDay);
+        const isPaidThisMonth = (state.expenses || []).some(exp => {
+            const d = new Date(exp.date);
+            return d.getMonth() === curMonth &&
+                d.getFullYear() === curYear &&
+                (exp.description || '').toLowerCase().includes((sub.name || '').toLowerCase());
+        });
 
         return `
             <div class="col-md-6">
                 <div class="p-2 border rounded d-flex justify-content-between align-items-center bg-white">
                     <div class="min-w-0">
-                        <div class="fw-bold small text-truncate">${escapeHtml(sub.name)}</div>
+                        <div class="fw-bold small text-truncate">
+                            ${escapeHtml(sub.name)}
+                            ${isPaidThisMonth ? '<span class="badge bg-success-subtle text-success border border-success-subtle ms-1" style="font-size: 0.62rem;">Paid ✓</span>' : ''}
+                        </div>
                         <div class="text-muted" style="font-size: 0.75rem;">₹${Number(sub.amount).toLocaleString('en-IN')} • Day ${dueDay} (${daysLeft}d left)</div>
                     </div>
                     <div class="d-flex gap-1 flex-shrink-0 ms-2">
-                        <button class="btn btn-outline-success btn-sm py-0 px-2" style="font-size: 0.75rem;" onclick="logSubscriptionExpense('${sub.id}')">
-                            <i class="bi bi-check2"></i> Log
+                        <button class="btn ${isPaidThisMonth ? 'btn-outline-secondary' : 'btn-outline-success'} btn-sm py-0 px-2" style="font-size: 0.75rem;" onclick="logSubscriptionExpense('${sub.id}')">
+                            <i class="bi bi-check2"></i> ${isPaidThisMonth ? 'Log Again' : 'Log'}
                         </button>
                         <button class="btn btn-link text-danger btn-sm p-0 ms-1" onclick="deleteSubscription('${sub.id}')">
                             <i class="bi bi-x-lg"></i>
@@ -2948,9 +3094,58 @@ function resetExpenseForm() {
     document.getElementById('expense-category').value = '';
     document.getElementById('type-wanted').checked = true;
     document.getElementById('expense-desc').value = '';
+    const hintEl = document.getElementById('auto-cat-hint');
+    if (hintEl) hintEl.textContent = '';
     document.getElementById('expense-date').value = new Date().toISOString().split('T')[0];
     document.getElementById('expense-form-title').innerHTML = '<i class="bi bi-plus-circle text-primary me-2"></i>Add Expense';
     document.getElementById('expense-submit-btn').textContent = 'Save Expense';
+}
+
+const AUTO_CATEGORY_RULES = [
+    { category: 'Food', keywords: ['swiggy', 'zomato', 'grocery', 'groceries', 'veggies', 'vegetable', 'milk', 'fruits', 'dmart', 'blinkit', 'zepto', 'instamart', 'tea', 'coffee', 'chai', 'lunch', 'dinner', 'breakfast', 'restaurant', 'cafe', 'food'] },
+    { category: 'Bills', keywords: ['recharge', 'jio', 'airtel', 'vi', 'bsnl', 'wifi', 'broadband', 'electricity', 'water', 'gas', 'cylinder', 'dth', 'bill', 'rent', 'maintenance'] },
+    { category: 'Debt', keywords: ['credit card', 'cc bill', 'emi', 'loan', 'repayment', 'hdfc card', 'icici card', 'sbi card', 'axis card'] },
+    { category: 'Investments', keywords: ['gold', 'silver', 'sip', 'mutual fund', 'nifty', 'stocks', 'ppf', 'fd', 'rd', 'nps', 'savings', 'invest'] },
+    { category: 'Transportation', keywords: ['uber', 'ola', 'rapido', 'cab', 'auto', 'metro', 'bus', 'train', 'petrol', 'diesel', 'fuel', 'parking', 'toll'] },
+    { category: 'Entertainment', keywords: ['netflix', 'prime', 'hotstar', 'spotify', 'movie', 'cinema', 'pvr', 'inox', 'game', 'concert'] },
+    { category: 'Shopping', keywords: ['amazon', 'flipkart', 'myntra', 'ajio', 'clothes', 'shoes', 'mall', 'shopping', 'electronics'] },
+    { category: 'Healthcare', keywords: ['pharmacy', 'medicine', 'apollo', 'pharmeasy', '1mg', 'doctor', 'hospital', 'clinic', 'dental', 'health'] },
+    { category: 'Gifts', keywords: ['gift', 'birthday', 'anniversary', 'wedding', 'present', 'celebration'] },
+    { category: 'Education', keywords: ['course', 'udemy', 'coursera', 'book', 'tuition', 'school', 'college', 'exam', 'fee'] }
+];
+
+function autoDetectCategoryFromDesc(desc) {
+    const catSelect = document.getElementById('expense-category');
+    const hintEl = document.getElementById('auto-cat-hint');
+    if (!catSelect || !desc) {
+        if (hintEl) hintEl.textContent = '';
+        return;
+    }
+
+    // Only auto-select if user hasn't picked a category yet
+    if (catSelect.value && catSelect.value !== '') return;
+
+    const text = desc.toLowerCase().trim();
+    if (text.length < 3) return;
+
+    // 1. Check user's custom categories first
+    const customMatch = (state.customCategories || []).find(c => text.includes(c.name.toLowerCase()));
+    if (customMatch) {
+        catSelect.value = customMatch.name;
+        handleCategorySelectChange(catSelect);
+        if (hintEl) hintEl.innerHTML = `<i class="bi bi-magic text-primary me-1"></i>Auto-matched custom category: <strong>${escapeHtml(customMatch.name)}</strong>`;
+        return;
+    }
+
+    // 2. Check standard keyword rules
+    for (const rule of AUTO_CATEGORY_RULES) {
+        if (rule.keywords.some(kw => text.includes(kw))) {
+            catSelect.value = rule.category;
+            handleCategorySelectChange(catSelect);
+            if (hintEl) hintEl.innerHTML = `<i class="bi bi-magic text-primary me-1"></i>Auto-suggested category: <strong>${rule.category}</strong>`;
+            return;
+        }
+    }
 }
 
 function adjustAmount(delta) {
@@ -3227,36 +3422,19 @@ function openClearExpensesModal() {
 }
 
 function confirmClearAllExpenses() {
-    if (!confirm("⚠️ CAUTION: This will permanently delete ALL your recorded expenses. This cannot be undone. Continue?")) return;
     openClearExpensesModal();
 }
 
-state.expenses = [];
-persistLocalData(STORAGE_KEYS.EXPENSES, []);
-localStorage.removeItem('myexpenses_offline_queue');
 async function handleVerifyPasswordAndClear(e) {
     e.preventDefault();
 
-    if (state.activeView === 'dashboard') renderDashboard();
-    if (state.activeView === 'expenses') renderExpensesTable();
-    if (state.activeView === 'reports') renderReportsChart();
     const pwdInput = document.getElementById('clear-expenses-password');
     const errorEl = document.getElementById('clear-expenses-error');
     const spinner = document.getElementById('clear-expenses-spinner');
     const submitBtn = document.getElementById('btn-confirm-clear-expenses');
 
-    showToast("All expenses have been cleared.", "warning");
     if (!pwdInput) return;
     const enteredValue = pwdInput.value;
-
-    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
-        try {
-            db.ref(`users/${state.user.uid}/expenses`).remove();
-        } catch (err) {
-            console.warn("Cloud clear failed:", err);
-        }
-    }
-}
 if (!enteredValue) {
     if (errorEl) {
         errorEl.textContent = "Please enter your password.";
@@ -3349,10 +3527,27 @@ function renderReportsChart(selectedType) {
 
     const categoryTotals = {};
     const monthlyTotals = new Array(12).fill(0);
-    const currentYear = new Date().getFullYear();
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth();
+    const lastMonthDate = new Date(currentYear, currentMonth - 1, 1);
+    const monthFilter = document.getElementById('reports-month-filter')?.value || 'all';
 
     state.expenses.forEach(exp => {
         const amt = Number(exp.amount) || 0;
+        const d = new Date(exp.date);
+
+        if (d.getFullYear() === currentYear) {
+            monthlyTotals[d.getMonth()] += amt;
+        }
+
+        if (monthFilter === 'current' && (d.getMonth() !== currentMonth || d.getFullYear() !== currentYear)) {
+            return;
+        }
+        if (monthFilter === 'last' && (d.getMonth() !== lastMonthDate.getMonth() || d.getFullYear() !== lastMonthDate.getFullYear())) {
+            return;
+        }
+
         allTotal += amt;
         if (exp.expense_type === 'unwanted') {
             unwantedTotal += amt;
@@ -3361,11 +3556,6 @@ function renderReportsChart(selectedType) {
         }
 
         categoryTotals[exp.category] = (categoryTotals[exp.category] || 0) + amt;
-
-        const d = new Date(exp.date);
-        if (d.getFullYear() === currentYear) {
-            monthlyTotals[d.getMonth()] += amt;
-        }
     });
 
     const unwantedPct = allTotal > 0 ? (unwantedTotal / allTotal * 100).toFixed(1) : 0;
@@ -3375,12 +3565,18 @@ function renderReportsChart(selectedType) {
     document.getElementById('rep-unwanted').textContent = `₹${unwantedTotal.toLocaleString('en-IN')}`;
     document.getElementById('rep-unwanted-pct').textContent = `${unwantedPct}%`;
 
-    const colors = ['#007bff', '#28a745', '#ffc107', '#dc3545', '#17a2b8', '#6610f2', '#fd7e14', '#20c997'];
+    const baseColors = ['#007bff', '#28a745', '#ffc107', '#dc3545', '#17a2b8', '#6610f2', '#fd7e14', '#20c997'];
+    const labels = Object.keys(categoryTotals);
+    const dynamicColors = labels.map((_, idx) => {
+        if (idx < baseColors.length) return baseColors[idx];
+        const hue = Math.round(((idx - baseColors.length) * 137.5) % 360);
+        return `hsl(${hue}, 68%, 52%)`;
+    });
     let chartConfig;
 
     if (chartType === 'category') {
-        document.getElementById('reports-chart-title').textContent = 'Expenses by Category';
-        const labels = Object.keys(categoryTotals);
+        const filterSuffix = monthFilter === 'current' ? ' (This Month)' : (monthFilter === 'last' ? ' (Last Month)' : ' (All Time)');
+        document.getElementById('reports-chart-title').textContent = `Expenses by Category${filterSuffix}`;
         const data = Object.values(categoryTotals);
 
         chartConfig = {
@@ -3389,7 +3585,7 @@ function renderReportsChart(selectedType) {
                 labels: labels.length ? labels : ['No Expenses'],
                 datasets: [{
                     data: data.length ? data : [0],
-                    backgroundColor: colors
+                    backgroundColor: dynamicColors.length ? dynamicColors : baseColors
                 }]
             },
             options: {
@@ -3551,13 +3747,6 @@ async function handleUpdateBudgets(e) {
     if (!state.user) state.user = getOrCreateGuestUser();
 
     const updated = {};
-    APP_CATEGORIES.forEach(cat => {
-        const input = document.getElementById(`budget-${cat}`);
-        if (input) {
-            updated[cat] = parseFloat(input.value) || 0;
-        }
-    });
-    const updated = {};
     document.querySelectorAll('.budget-category-input').forEach(input => {
         const cat = input.dataset.category;
         if (cat) {
@@ -3572,7 +3761,6 @@ async function handleUpdateBudgets(e) {
     persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
 
     updateBudgetsUI();
-    showToast("Category budgets saved!", "success");
     if (state.activeView === 'dashboard') renderDashboard();
     showToast("Category limits saved!", "success");
 
@@ -3627,6 +3815,87 @@ function exportExpensesJSON() {
     const jsonContent = JSON.stringify(exportData, null, 2);
     downloadFile(jsonContent, `expenses_backup_${new Date().toISOString().split('T')[0]}.json`, 'application/json');
     showToast("JSON backup downloaded!", "success");
+}
+
+function triggerImportJSON() {
+    const input = document.getElementById('import-json-input');
+    if (input) {
+        input.value = '';
+        input.click();
+    }
+}
+
+function handleImportJSON(event) {
+    const file = event && event.target && event.target.files ? event.target.files[0] : null;
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+        try {
+            const data = JSON.parse(e.target.result);
+            if (!data || typeof data !== 'object' || (!Array.isArray(data.expenses) && !data.user && !data.categoryBudgets)) {
+                showToast("Invalid backup file format.", "danger");
+                return;
+            }
+
+            const expCount = Array.isArray(data.expenses) ? data.expenses.length : 0;
+            if (!confirm(`Restore backup containing ${expCount} expense(s), budgets, and profile settings? This will replace your current local data.`)) {
+                return;
+            }
+
+            if (data.user) {
+                state.profile = { ...state.profile, ...data.user };
+                persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
+            }
+            if (data.savingsGoal) {
+                state.goal = { ...state.goal, ...data.savingsGoal };
+                persistLocalData(STORAGE_KEYS.GOAL, state.goal);
+            }
+            if (data.categoryBudgets) {
+                state.budgets = { ...data.categoryBudgets };
+                persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
+            }
+            if (Array.isArray(data.customCategories)) {
+                state.customCategories = data.customCategories;
+                persistLocalData(STORAGE_KEYS.CUSTOM_CATEGORIES, state.customCategories);
+            }
+            if (Array.isArray(data.subscriptions)) {
+                state.subscriptions = data.subscriptions;
+                persistLocalData(STORAGE_KEYS.SUBSCRIPTIONS, state.subscriptions);
+            }
+            if (data.netWorth) {
+                state.netWorth = { ...state.netWorth, ...data.netWorth };
+                persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
+            }
+            if (Array.isArray(data.wishlist)) {
+                state.wishlist = data.wishlist;
+                persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
+            }
+            if (Array.isArray(data.expenses)) {
+                state.expenses = data.expenses;
+                persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+            }
+
+            updateUserUI();
+            renderCategoryDropdowns();
+            renderCustomCategoriesManager();
+            renderCategoryLimitsInputs();
+            updateBudgetsUI();
+            if (state.activeView === 'dashboard') renderDashboard();
+            if (state.activeView === 'expenses') renderExpensesTable();
+            if (state.activeView === 'reports') renderReportsChart();
+
+            if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+                syncLocalDataToCloud(state.user.uid);
+            }
+
+            showToast(`Backup restored (${expCount} expenses)!`, "success");
+        } catch (err) {
+            console.error("JSON restore error:", err);
+            showToast("Could not read JSON backup file.", "danger");
+        }
+    };
+    reader.readAsText(file);
 }
 
 function downloadFile(content, fileName, contentType) {
@@ -3719,7 +3988,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (authLinks) authLinks.classList.remove('d-none');
                 if (bottomNav) bottomNav.classList.remove('d-none');
 
-                if (state.expenses && state.expenses.length > 0) {
+                const isReturningUser = Boolean(
+                    localStorage.getItem(STORAGE_KEYS.VISITED) ||
+                    (state.expenses && state.expenses.length > 0) ||
+                    (state.profile && Number(state.profile.monthly_income) > 0) ||
+                    (state.customCategories && state.customCategories.length > 0)
+                );
+                localStorage.setItem(STORAGE_KEYS.VISITED, '1');
+                if (isReturningUser) {
                     navigate('dashboard');
                 } else {
                     navigate(state.activeView || 'landing');
@@ -3732,7 +4008,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (authLinks) authLinks.classList.remove('d-none');
         if (bottomNav) bottomNav.classList.remove('d-none');
 
-        if (state.expenses && state.expenses.length > 0) {
+        const isReturningUser = Boolean(
+            localStorage.getItem(STORAGE_KEYS.VISITED) ||
+            (state.expenses && state.expenses.length > 0) ||
+            (state.profile && Number(state.profile.monthly_income) > 0) ||
+            (state.customCategories && state.customCategories.length > 0)
+        );
+        localStorage.setItem(STORAGE_KEYS.VISITED, '1');
+        if (isReturningUser) {
             navigate('dashboard');
         } else {
             navigate('landing');
