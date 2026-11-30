@@ -73,7 +73,9 @@ const state = {
         type: "",
         search: "",
         dateRange: "all"
-    }
+    },
+    guardrail_enabled: true,
+    pendingExpense: null
 };
 
 // ==========================================
@@ -217,9 +219,14 @@ function navigate(viewName, params = {}) {
         btn.classList.toggle('active', btn.getAttribute('data-view') === viewName);
     });
 
-    document.querySelectorAll('.bottom-nav-item').forEach(btn => {
+    document.querySelectorAll('.bottom-nav-item, .bottom-nav-fab').forEach(btn => {
         btn.classList.toggle('active', btn.getAttribute('data-view') === viewName);
     });
+
+    const bottomNav = document.getElementById('bottom-nav');
+    if (bottomNav) {
+        bottomNav.classList.toggle('d-none', ['landing', 'auth'].includes(viewName) || !state.user);
+    }
 
     if (viewName === 'auth') {
         switchAuthMode(params.mode || 'login');
@@ -240,7 +247,7 @@ function navigate(viewName, params = {}) {
 // ==========================================
 function switchAdvisorTab(tabKey) {
     state.activeAdvisorTab = tabKey;
-    const tabs = ['503020', 'runway', 'wishlist', 'tools'];
+    const tabs = ['503020', 'runway', 'wishlist', 'health', 'tools'];
 
     tabs.forEach(k => {
         const btn = document.getElementById(`tab-btn-${k}`);
@@ -254,6 +261,7 @@ function switchAdvisorTab(tabKey) {
         if (tabKey === '503020') badge.textContent = 'Cashflow Allocation';
         else if (tabKey === 'runway') badge.textContent = 'Emergency Runway';
         else if (tabKey === 'wishlist') badge.textContent = 'Impulse Control';
+        else if (tabKey === 'health') badge.textContent = 'Health Audit & Controls';
         else if (tabKey === 'tools') badge.textContent = 'Latte Factor & Bills';
     }
 }
@@ -547,16 +555,26 @@ function renderDashboard() {
     render503020Rule(income, monthlyNeeds, monthlyWants, savings);
     renderEmergencyRunway(monthlyNeeds);
 
-    // Spending Pace & Forecast
+    // Spending Pace, Safe-to-Spend Velocity & Forecast
     const totalDaysInMonth = new Date(currentYear, currentMonth + 1, 0).getDate();
     const daysElapsed = Math.max(now.getDate(), 1);
+    const daysRemaining = Math.max(1, totalDaysInMonth - daysElapsed + 1);
     const dailyPace = monthlyExpenses / daysElapsed;
     const projectedSpend = dailyPace * totalDaysInMonth;
     const projectedSavings = income - projectedSpend;
 
+    // Remaining safe spend calculation
+    const totalMonthlyBudget = Number(state.profile.monthly_budget) || (income > 0 ? income : 50000);
+    const remainingBudget = Math.max(0, totalMonthlyBudget - monthlyExpenses);
+    const safeDailySpend = daysRemaining > 0 ? (remainingBudget / daysRemaining) : 0;
+
     document.getElementById('dash-daily-pace').textContent = dailyPace.toFixed(2);
     document.getElementById('dash-projected-spend').textContent = `₹${projectedSpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
     
+    const safeDailyEl = document.getElementById('dash-safe-daily');
+    const daysLeftEl = document.getElementById('dash-days-left');
+    if (daysLeftEl) daysLeftEl.textContent = `${daysRemaining} days left`;
+
     const projSavingsEl = document.getElementById('dash-projected-savings');
     const projStatusEl = document.getElementById('dash-projection-status');
 
@@ -565,15 +583,27 @@ function renderDashboard() {
     }
 
     if (projStatusEl) {
-        if (projectedSavings >= (state.goal.target_amount / state.goal.target_months)) {
-            projStatusEl.className = 'badge bg-success fs-6 py-1 px-2';
-            projStatusEl.textContent = 'On Track';
-        } else if (projectedSavings > 0) {
-            projStatusEl.className = 'badge bg-warning text-dark fs-6 py-1 px-2';
-            projStatusEl.textContent = 'Moderate';
+        if (monthlyExpenses > totalMonthlyBudget) {
+            projStatusEl.className = 'badge bg-danger fs-6 py-1 px-2 mb-1';
+            projStatusEl.textContent = 'Exhausted';
+            if (safeDailyEl) {
+                safeDailyEl.className = 'text-danger fw-bold fs-6';
+                safeDailyEl.textContent = '₹0.00';
+            }
+        } else if (dailyPace > (totalMonthlyBudget / totalDaysInMonth) * 1.15) {
+            projStatusEl.className = 'badge bg-warning text-dark fs-6 py-1 px-2 mb-1';
+            projStatusEl.textContent = 'Throttle Pace';
+            if (safeDailyEl) {
+                safeDailyEl.className = 'text-warning fw-bold fs-6';
+                safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+            }
         } else {
-            projStatusEl.className = 'badge bg-danger fs-6 py-1 px-2';
-            projStatusEl.textContent = 'Over Budget';
+            projStatusEl.className = 'badge bg-success fs-6 py-1 px-2 mb-1';
+            projStatusEl.textContent = 'Safe Velocity';
+            if (safeDailyEl) {
+                safeDailyEl.className = 'text-success fw-bold fs-6';
+                safeDailyEl.textContent = `₹${safeDailySpend.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+            }
         }
     }
 
@@ -606,6 +636,7 @@ function renderDashboard() {
     renderWishlist();
     renderRecentExpensesTable();
     calculateLatteFactor();
+    renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend);
     switchAdvisorTab(state.activeAdvisorTab);
 }
 
@@ -711,6 +742,209 @@ function renderEmergencyRunway(monthlyNeeds) {
         }
         if (barEl) barEl.className = 'progress-bar bg-danger';
         if (adviceEl) adviceEl.innerHTML = `<span class="text-danger"><i class="bi bi-exclamation-octagon me-1"></i>Under 3 months runway. Prioritize liquid emergency savings.</span>`;
+    }
+}
+
+// Financial Health Score & Spending Advisor Audit
+function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend) {
+    // 1. Savings Rate Score (Max 30 pts)
+    let savingsScore = 0;
+    if (savingsRate >= 20) savingsScore = 30;
+    else if (savingsRate >= 10) savingsScore = Math.round(15 + ((savingsRate - 10) / 10) * 15);
+    else if (savingsRate > 0) savingsScore = Math.round((savingsRate / 10) * 15);
+    else savingsScore = 0;
+
+    // 2. Budget Discipline Score (Max 25 pts)
+    let budgetScore = 25;
+    let overBudgetCategories = [];
+    Object.keys(state.budgets || {}).forEach(cat => {
+        const limit = Number(state.budgets[cat]) || 0;
+        const spent = Number(categoryMonthTotals[cat]) || 0;
+        if (limit > 0 && spent > limit) {
+            budgetScore = Math.max(0, budgetScore - 7);
+            overBudgetCategories.push({ category: cat, over: spent - limit, spent, limit });
+        }
+    });
+    const baseIncome = income > 0 ? income : 1;
+    const wantsPct = (monthlyWants / baseIncome) * 100;
+    if (wantsPct > 35) {
+        budgetScore = Math.max(0, budgetScore - 5);
+    }
+
+    // 3. Emergency Runway Score (Max 25 pts)
+    const baselineBurn = monthlyNeeds > 0 ? monthlyNeeds : (monthlyExpenses * 0.7) || (income * 0.5) || 20000;
+    const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
+    const runwayMonths = baselineBurn > 0 ? emergencyFund / baselineBurn : 0;
+    let runwayScore = 0;
+    if (runwayMonths >= 6) runwayScore = 25;
+    else if (runwayMonths >= 3) runwayScore = Math.round(15 + ((runwayMonths - 3) / 3) * 10);
+    else if (runwayMonths >= 1) runwayScore = Math.round(5 + ((runwayMonths - 1) / 2) * 10);
+    else runwayScore = Math.max(0, Math.round(runwayMonths * 5));
+
+    // 4. Debt Health Score (Max 20 pts)
+    const nw = state.netWorth || {};
+    const totalAssets = (Number(nw.cash) || 0) + (Number(nw.stocks) || 0) + (Number(nw.epf) || 0) + (Number(nw.other) || 0);
+    const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
+    let debtScore = 20;
+    if (totalAssets > 0) {
+        const debtRatio = (totalDebts / totalAssets) * 100;
+        if (debtRatio === 0) debtScore = 20;
+        else if (debtRatio <= 25) debtScore = 18;
+        else if (debtRatio <= 50) debtScore = 14;
+        else if (debtRatio <= 80) debtScore = 8;
+        else debtScore = 3;
+    } else if (totalDebts > 0) {
+        debtScore = 2;
+    }
+
+    const totalHealthScore = Math.min(100, Math.max(0, savingsScore + budgetScore + runwayScore + debtScore));
+
+    // UI Updates: Total Score & Grade
+    const scoreNumEl = document.getElementById('health-score-number');
+    const scoreGradeEl = document.getElementById('health-score-grade');
+    if (scoreNumEl) scoreNumEl.textContent = totalHealthScore;
+
+    if (scoreGradeEl) {
+        if (totalHealthScore >= 80) {
+            scoreGradeEl.className = 'badge bg-success';
+            scoreGradeEl.textContent = 'Fortress (A+)';
+        } else if (totalHealthScore >= 65) {
+            scoreGradeEl.className = 'badge bg-info text-white';
+            scoreGradeEl.textContent = 'Solid (B)';
+        } else if (totalHealthScore >= 50) {
+            scoreGradeEl.className = 'badge bg-warning text-dark';
+            scoreGradeEl.textContent = 'Fair (C)';
+        } else {
+            scoreGradeEl.className = 'badge bg-danger';
+            scoreGradeEl.textContent = 'Vulnerable (D)';
+        }
+    }
+
+    // UI Updates: Submeter bars
+    const setMeter = (scoreId, barId, score, max) => {
+        const sEl = document.getElementById(scoreId);
+        const bEl = document.getElementById(barId);
+        if (sEl) sEl.textContent = `${score}/${max}`;
+        if (bEl) bEl.style.width = `${Math.min(100, Math.max(0, (score / max) * 100))}%`;
+    };
+
+    setMeter('health-score-savings', 'health-bar-savings', savingsScore, 30);
+    setMeter('health-score-budget', 'health-bar-budget', budgetScore, 25);
+    setMeter('health-score-runway', 'health-bar-runway', runwayScore, 25);
+    setMeter('health-score-debt', 'health-bar-debt', debtScore, 20);
+
+    // 5. Dynamic Personalized Action Plan
+    const actionsListEl = document.getElementById('health-actions-list');
+    if (actionsListEl) {
+        const actions = [];
+
+        if (overBudgetCategories.length > 0) {
+            const firstOver = overBudgetCategories[0];
+            actions.push(`
+                <div class="d-flex align-items-start gap-2 p-2 border border-danger rounded bg-white">
+                    <i class="bi bi-exclamation-octagon-fill text-danger fs-5 mt-n1 flex-shrink-0"></i>
+                    <div class="min-w-0">
+                        <strong class="d-block small text-danger">Budget Breach in ${escapeHtml(firstOver.category)}</strong>
+                        <div class="text-muted" style="font-size: 0.75rem;">
+                            Exceeded by ₹${firstOver.over.toLocaleString('en-IN')}. Freeze purchases in this category for this month.
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        if (safeDailySpend <= 100 && monthlyExpenses > 0) {
+            actions.push(`
+                <div class="d-flex align-items-start gap-2 p-2 border border-warning rounded bg-white">
+                    <i class="bi bi-speedometer text-warning fs-5 mt-n1 flex-shrink-0"></i>
+                    <div class="min-w-0">
+                        <strong class="d-block small text-dark">Strict Daily Spending Cap: ₹${Math.max(0, safeDailySpend).toFixed(0)}</strong>
+                        <div class="text-muted" style="font-size: 0.75rem;">
+                            Velocity is tight. Practice a Zero-Spend Day or limit out-of-pocket spends.
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        if (wantsPct > 35) {
+            const excess = monthlyWants - (baseIncome * 0.3);
+            actions.push(`
+                <div class="d-flex align-items-start gap-2 p-2 border border-primary rounded bg-white">
+                    <i class="bi bi-hourglass-split text-primary fs-5 mt-n1 flex-shrink-0"></i>
+                    <div class="min-w-0">
+                        <strong class="d-block small text-dark">Cool Down Discretionary Wants</strong>
+                        <div class="text-muted" style="font-size: 0.75rem;">
+                            Wants are ₹${Math.max(0, excess).toLocaleString('en-IN', { maximumFractionDigits: 0 })} above target. Route non-essentials to 48-Hr Wishlist.
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        if (runwayMonths < 3) {
+            actions.push(`
+                <div class="d-flex align-items-start gap-2 p-2 border rounded bg-white">
+                    <i class="bi bi-shield-exclamation text-danger fs-5 mt-n1 flex-shrink-0"></i>
+                    <div class="min-w-0">
+                        <strong class="d-block small text-dark">Fortify Emergency Fund</strong>
+                        <div class="text-muted" style="font-size: 0.75rem;">
+                            Liquid runway is ${runwayMonths.toFixed(1)} months. Target at least 3 to 6 months of living expenses.
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        if (actions.length < 3) {
+            actions.push(`
+                <div class="d-flex align-items-start gap-2 p-2 border rounded bg-white">
+                    <i class="bi bi-check-circle-fill text-success fs-5 mt-n1 flex-shrink-0"></i>
+                    <div class="min-w-0">
+                        <strong class="d-block small text-dark">Steady Cashflow Momentum</strong>
+                        <div class="text-muted" style="font-size: 0.75rem;">
+                            Solid fiscal control! Maintain disciplined investments into index funds or SIPs on salary day.
+                        </div>
+                    </div>
+                </div>
+            `);
+        }
+
+        actionsListEl.innerHTML = actions.slice(0, 3).join('');
+    }
+
+    // 6. Spending Leakage & Anomaly Detector
+    const leakageEl = document.getElementById('health-leakage-box');
+    if (leakageEl) {
+        let weekendSpend = 0;
+        let weekdaySpend = 0;
+        const now = new Date();
+        const currentMonth = now.getMonth();
+        const currentYear = now.getFullYear();
+
+        state.expenses.forEach(exp => {
+            const d = new Date(exp.date);
+            if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
+                const day = d.getDay();
+                const amt = Number(exp.amount) || 0;
+                if (day === 0 || day === 6) weekendSpend += amt;
+                else weekdaySpend += amt;
+            }
+        });
+
+        const totalTracked = weekendSpend + weekdaySpend;
+        const weekendPct = totalTracked > 0 ? Math.round((weekendSpend / totalTracked) * 100) : 0;
+        
+        let anomalyMsg = '';
+        if (weekendPct >= 45) {
+            anomalyMsg = `<i class="bi bi-exclamation-triangle text-warning me-1"></i><strong>Weekend Leakage:</strong> ${weekendPct}% of monthly expenses occurred on weekends (Sat-Sun). Watch out for impulse dining and leisure leakage.`;
+        } else if (monthlyWants > 0 && (monthlyWants / (monthlyExpenses || 1)) > 0.4) {
+            anomalyMsg = `<i class="bi bi-exclamation-octagon text-danger me-1"></i><strong>Avoidable Spend Alert:</strong> Non-essential items make up ${Math.round((monthlyWants / (monthlyExpenses || 1)) * 100)}% of your expenses this month.`;
+        } else {
+            anomalyMsg = `<i class="bi bi-shield-check text-success me-1"></i><strong>Balanced Spending Pattern:</strong> Weekend vs weekday expenditure is well-proportioned (${weekendPct}% weekend). No anomalous spikes detected.`;
+        }
+
+        leakageEl.innerHTML = anomalyMsg;
     }
 }
 
@@ -1331,8 +1565,136 @@ function adjustAmount(delta) {
     input.value = (current + delta).toFixed(2);
 }
 
+// ==========================================
+// Overspend Guardrail & Spending Interceptor
+// ==========================================
+function checkOverspendGuardrail(category, newAmount, isQuickAdd = false, quickAddArgs = null) {
+    if (!state.guardrail_enabled) return false;
+
+    const budgetLimit = Number(state.budgets[category]) || 0;
+    if (budgetLimit <= 0) return false;
+
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
+    let currentCategorySpend = 0;
+
+    state.expenses.forEach(exp => {
+        const d = new Date(exp.date);
+        if (d.getMonth() === currentMonth && d.getFullYear() === currentYear && exp.category === category) {
+            currentCategorySpend += (Number(exp.amount) || 0);
+        }
+    });
+
+    const projectedSpend = currentCategorySpend + Number(newAmount);
+    if (projectedSpend > budgetLimit) {
+        state.pendingExpense = {
+            category,
+            newAmount: Number(newAmount),
+            currentSpend: currentCategorySpend,
+            budgetLimit,
+            projectedSpend,
+            isQuickAdd,
+            quickAddArgs
+        };
+
+        const pct = Math.round((projectedSpend / budgetLimit) * 100);
+        const overAmt = projectedSpend - budgetLimit;
+
+        const catNameEl = document.getElementById('guardrail-cat-name');
+        const pctBadgeEl = document.getElementById('guardrail-pct-badge');
+        const curSpendEl = document.getElementById('guardrail-current-spend');
+        const newAmtEl = document.getElementById('guardrail-new-amount');
+        const limitEl = document.getElementById('guardrail-budget-limit');
+        const headlineEl = document.getElementById('guardrail-modal-headline');
+
+        if (catNameEl) catNameEl.textContent = category;
+        if (pctBadgeEl) pctBadgeEl.textContent = `${pct}% of Budget`;
+        if (curSpendEl) curSpendEl.textContent = `₹${currentCategorySpend.toLocaleString('en-IN')}`;
+        if (newAmtEl) newAmtEl.textContent = `₹${Number(newAmount).toLocaleString('en-IN')}`;
+        if (limitEl) limitEl.textContent = `₹${budgetLimit.toLocaleString('en-IN')}`;
+        if (headlineEl) {
+            headlineEl.innerHTML = `<i class="bi bi-exclamation-octagon me-1"></i>Adding ₹${Number(newAmount).toLocaleString('en-IN')} pushes ${category} over budget by <strong>₹${overAmt.toLocaleString('en-IN')}</strong>!`;
+        }
+
+        const modalEl = document.getElementById('overspendGuardrailModal');
+        if (modalEl) new bootstrap.Modal(modalEl).show();
+        return true;
+    }
+    return false;
+}
+
+async function confirmOverrideAndSaveExpense() {
+    const modalEl = document.getElementById('overspendGuardrailModal');
+    if (modalEl) {
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+    }
+
+    if (!state.pendingExpense) return;
+    const pending = state.pendingExpense;
+    state.pendingExpense = null;
+
+    if (pending.isQuickAdd && pending.quickAddArgs) {
+        await executeDirectExpenseSave(
+            pending.quickAddArgs.amount,
+            pending.quickAddArgs.category,
+            pending.quickAddArgs.type,
+            pending.quickAddArgs.description
+        );
+    } else {
+        await executeExpenseFormSave();
+    }
+    showToast("Expense logged (Budget limit overridden).", "warning");
+}
+
+async function divertPendingExpenseToWishlist() {
+    const modalEl = document.getElementById('overspendGuardrailModal');
+    if (modalEl) {
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+    }
+
+    if (!state.pendingExpense) return;
+    const pending = state.pendingExpense;
+    state.pendingExpense = null;
+
+    if (!state.user) return;
+
+    try {
+        await db.ref(`users/${state.user.uid}/wishlist`).push({
+            name: `${pending.category} purchase`,
+            price: pending.newAmount,
+            category: pending.category,
+            note: "Saved by Spending Guardrail",
+            addedAt: new Date().toISOString()
+        });
+
+        resetExpenseForm();
+        navigate('dashboard');
+        switchAdvisorTab('wishlist');
+        showToast("Smart self-control! Purchase paused in 48-Hour Wishlist.", "success");
+    } catch (err) {
+        showToast("Error moving to wishlist: " + err.message, "danger");
+    }
+}
+
+function toggleGuardrailSetting(enabled) {
+    state.guardrail_enabled = !!enabled;
+    showToast(state.guardrail_enabled ? "Overspend Guardrail enabled." : "Overspend Guardrail disabled.", "info");
+}
+
 function quickAddExpense(amount, category, type, description) {
     if (!state.user) return;
+
+    if (checkOverspendGuardrail(category, amount, true, { amount, category, type, description })) {
+        return; // Guardrail modal triggered
+    }
+
+    executeDirectExpenseSave(amount, category, type, description);
+}
+
+async function executeDirectExpenseSave(amount, category, type, description) {
     const newExpense = {
         amount: Number(amount),
         category: category,
@@ -1347,11 +1709,12 @@ function quickAddExpense(amount, category, type, description) {
         return;
     }
 
-    db.ref(`users/${state.user.uid}/expenses`).push(newExpense)
-        .then(() => showToast(`Added ₹${amount} for ${category}!`, 'success'))
-        .catch(err => {
-            saveExpenseOffline(newExpense);
-        });
+    try {
+        await db.ref(`users/${state.user.uid}/expenses`).push(newExpense);
+        showToast(`Added ₹${amount} for ${category}!`, 'success');
+    } catch (err) {
+        saveExpenseOffline(newExpense);
+    }
 }
 
 async function handleSaveExpense(e) {
@@ -1361,9 +1724,6 @@ async function handleSaveExpense(e) {
     const editId = document.getElementById('expense-edit-id').value;
     const amount = parseFloat(document.getElementById('expense-amount').value);
     const category = document.getElementById('expense-category').value;
-    const type = document.querySelector('input[name="expenseType"]:checked').value;
-    const date = document.getElementById('expense-date').value;
-    const description = document.getElementById('expense-desc').value.trim();
 
     if (!amount || amount <= 0) {
         showToast("Please enter a valid expense amount.", "warning");
@@ -1373,6 +1733,22 @@ async function handleSaveExpense(e) {
         showToast("Please select a category.", "warning");
         return;
     }
+
+    // Only apply guardrail to new expenses, not edits
+    if (!editId && checkOverspendGuardrail(category, amount, false, null)) {
+        return; // Guardrail intercepted
+    }
+
+    await executeExpenseFormSave();
+}
+
+async function executeExpenseFormSave() {
+    const editId = document.getElementById('expense-edit-id').value;
+    const amount = parseFloat(document.getElementById('expense-amount').value);
+    const category = document.getElementById('expense-category').value;
+    const type = document.querySelector('input[name="expenseType"]:checked').value;
+    const date = document.getElementById('expense-date').value;
+    const description = document.getElementById('expense-desc').value.trim();
 
     const expenseData = {
         amount: amount,
