@@ -1,6 +1,6 @@
 /* Mobile-First Responsive Design */
 :root {
-    --primary-color: #007bff;
+    --primary-color: #10b981;
     --secondary-color: #6c757d;
     --success-color: #28a745;
     --danger-color: #dc3545;
@@ -14,10 +14,14 @@
 }
 
 /* Dark mode variables */
-[data-bs-theme="dark"] {
-    --bs-body-bg: #1a1a1a;
-    --bs-body-color: #ffffff;
-    --bs-border-color: #404040;
+[data-bs-theme="dark"],
+body[data-bs-theme="dark"] {
+    --bs-body-bg: #0b0f14;
+    --bs-body-color: #f8fafc;
+    --bs-heading-color: #f8fafc;
+    --bs-emphasis-color: #ffffff;
+    --bs-secondary-color: #94a3b8;
+    --bs-border-color: rgba(255, 255, 255, 0.1);
 }
 
 /* Global Styles */
@@ -37,9 +41,24 @@ body {
     overflow-x: hidden;
 }
 
-[data-bs-theme="dark"] body {
-    background-color: #0b0f19;
+body[data-bs-theme="dark"] {
+    background-color: #0b0f14;
     color: #f8fafc;
+}
+
+[data-bs-theme="dark"] h1,
+[data-bs-theme="dark"] h2,
+[data-bs-theme="dark"] h3,
+[data-bs-theme="dark"] h4,
+[data-bs-theme="dark"] h5,
+[data-bs-theme="dark"] h6,
+[data-bs-theme="dark"] .card-title,
+[data-bs-theme="dark"] .modal-title {
+    color: #f8fafc;
+}
+
+[data-bs-theme="dark"] .text-muted {
+    color: #94a3b8 !important;
 }
 
 /* App Shell (Responsive native app viewport on mobile & clean centered workspace on desktop) */
@@ -1231,20 +1250,10 @@ body {
     }
 }
 
-/* Emerald Hero & FAB Overrides */
+/* Emerald Hero Overrides */
 .fintech-hero-card {
     background: linear-gradient(135deg, #065f46 0%, #059669 55%, #10b981 100%) !important;
     box-shadow: 0 10px 26px rgba(16, 185, 129, 0.25) !important;
-}
-.bottom-nav-fab {
-    background: linear-gradient(135deg, #059669 0%, #10b981 100%) !important;
-    box-shadow: 0 6px 18px rgba(16, 185, 129, 0.45) !important;
-}
-.bottom-nav-item.active {
-    color: #059669 !important;
-}
-[data-bs-theme="dark"] .bottom-nav-item.active {
-    color: #34d399 !important;
 }
 
 /* Pastel KPI Cards (Matching ExpensePro Reference) */

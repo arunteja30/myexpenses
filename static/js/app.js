@@ -415,6 +415,15 @@ function setTheme(theme) {
     if (themeIcon) {
         themeIcon.className = theme === 'dark' ? 'bi bi-sun' : 'bi bi-moon-stars';
     }
+    if (typeof Chart !== 'undefined') {
+        Chart.defaults.color = theme === 'dark' ? '#cbd5e1' : '#64748b';
+        Chart.defaults.borderColor = theme === 'dark' ? 'rgba(255, 255, 255, 0.08)' : 'rgba(15, 23, 42, 0.06)';
+    }
+    if (state.activeView === 'dashboard') {
+        renderDashboard();
+    } else if (state.activeView === 'reports') {
+        renderReportsChart();
+    }
 }
 
 function toggleTheme() {
@@ -1460,7 +1469,6 @@ function renderDashboard() {
     renderCategoryBudgets(categoryMonthTotals);
     renderSubscriptions();
     renderWishlist();
-    renderRecentExpensesTable();
     calculateLatteFactor();
     updateGreeting();
     renderDashboardCharts(categoryMonthTotals);
