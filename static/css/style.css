@@ -1504,3 +1504,85 @@ body {
     40% { transform: scale(1); opacity: 1; }
 }
 
+/* ==========================================
+   Native Mobile App Experience Enhancements
+   ========================================== */
+* {
+    -webkit-tap-highlight-color: transparent;
+}
+
+html, body {
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+}
+
+/* Hide scrollbars on touch horizontal scrollers for clean app look */
+.chips-scroll-container::-webkit-scrollbar,
+.nav-scroller::-webkit-scrollbar {
+    display: none;
+}
+.chips-scroll-container,
+.nav-scroller {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+}
+
+/* Tactile Press States */
+.tx-item {
+    transition: transform 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.15s ease;
+}
+.tx-item:active {
+    transform: scale(0.985);
+    background-color: rgba(16, 185, 129, 0.06);
+}
+.bottom-nav-item {
+    user-select: none;
+    -webkit-user-select: none;
+}
+.bottom-nav-item:active {
+    transform: scale(0.91);
+}
+
+@media (max-width: 991.98px) {
+    /* Frosted glass native top bar with safe-area padding */
+    #main-navbar {
+        background: rgba(255, 255, 255, 0.86) !important;
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        padding-top: max(8px, env(safe-area-inset-top));
+        border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    }
+    [data-bs-theme="dark"] #main-navbar {
+        background: rgba(15, 23, 42, 0.86) !important;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    /* Native slide-up transition on view switch */
+    .app-view {
+        animation: mobileAppSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Top-center dynamic notification toasts on mobile (above bottom dock) */
+    .toast-container {
+        top: calc(64px + env(safe-area-inset-top, 0px)) !important;
+        bottom: auto !important;
+        left: 50% !important;
+        right: auto !important;
+        transform: translateX(-50%);
+        width: calc(100% - 32px);
+        max-width: 380px;
+    }
+}
+
+@keyframes mobileAppSlideUp {
+    from {
+        opacity: 0.35;
+        transform: translateY(10px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+

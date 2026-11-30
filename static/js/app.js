@@ -95,7 +95,36 @@ if ('serviceWorker' in navigator) {
 window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
+    const installBtn = document.getElementById('btn-install-app');
+    if (installBtn) installBtn.classList.remove('d-none');
 });
+
+window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    const installBtn = document.getElementById('btn-install-app');
+    if (installBtn) installBtn.classList.add('d-none');
+});
+
+async function promptInstallApp() {
+    if (!deferredPrompt) return;
+    triggerHaptic(15);
+    deferredPrompt.prompt();
+    const { outcome } = await deferredPrompt.userChoice;
+    if (outcome === 'accepted') {
+        showToast("Installing MyExpenses app to your Home Screen!", "success");
+    }
+    deferredPrompt = null;
+    const installBtn = document.getElementById('btn-install-app');
+    if (installBtn) installBtn.classList.add('d-none');
+}
+
+function triggerHaptic(ms = 10) {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && window.innerWidth < 992) {
+        try {
+            navigator.vibrate(ms);
+        } catch (e) {}
+    }
+}
 
 // ==========================================
 // Local-First Storage & Data Persistence Engine
@@ -456,6 +485,9 @@ function navigate(viewName, params = {}) {
         state.user = getOrCreateGuestUser();
     }
 
+    if (state.activeView !== viewName) {
+        triggerHaptic(8);
+    }
     state.activeView = viewName;
 
     document.querySelectorAll('.app-view').forEach(view => {
@@ -4955,6 +4987,7 @@ function escapeHtml(text) {
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
     initNetworkListeners();
+    initMobileSwipeNavigation();
     loadAllLocalData();
 
     if (!state.user) {
@@ -5037,3 +5070,44 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 });
+
+// ==========================================
+// Native Mobile Swipe Tab Navigation
+// ==========================================
+function initMobileSwipeNavigation() {
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let ignoreSwipe = false;
+    const mobileTabOrder = ['dashboard', 'expenses', 'reports', 'ai', 'settings'];
+
+    document.addEventListener('touchstart', (e) => {
+        if (window.innerWidth >= 992 || e.touches.length !== 1) {
+            ignoreSwipe = true;
+            return;
+        }
+        const target = e.target;
+        if (target && target.closest && target.closest('.chips-scroll-container, .nav-scroller, .modal, canvas, input, select, textarea, .table-responsive')) {
+            ignoreSwipe = true;
+            return;
+        }
+        ignoreSwipe = false;
+        touchStartX = e.touches[0].clientX;
+        touchStartY = e.touches[0].clientY;
+    }, { passive: true });
+
+    document.addEventListener('touchend', (e) => {
+        if (ignoreSwipe || window.innerWidth >= 992 || !e.changedTouches.length) return;
+        const dx = e.changedTouches[0].clientX - touchStartX;
+        const dy = e.changedTouches[0].clientY - touchStartY;
+
+        if (Math.abs(dx) > 75 && Math.abs(dy) < 55) {
+            const idx = mobileTabOrder.indexOf(state.activeView);
+            if (idx === -1) return;
+            if (dx < 0 && idx < mobileTabOrder.length - 1) {
+                navigate(mobileTabOrder[idx + 1]);
+            } else if (dx > 0 && idx > 0) {
+                navigate(mobileTabOrder[idx - 1]);
+            }
+        }
+    }, { passive: true });
+}
