@@ -480,6 +480,12 @@ function navigate(viewName, params = {}) {
     } else if (viewName === 'reports') {
         renderReportsChart();
         updateNetWorthDisplay();
+    } else if (viewName === 'ai') {
+        const ctx = buildFinancialContextPayload();
+        renderAiStatusBanner();
+        updateAiHeroMetrics(ctx);
+        generateLocalAiSpendingAudit(ctx);
+        renderAiActionPlan(ctx);
     } else if (viewName === 'add-expense' && !params.editMode) {
         resetExpenseForm();
     } else if (viewName === 'settings') {
@@ -487,6 +493,12 @@ function navigate(viewName, params = {}) {
         updateBudgetsUI();
         initGeminiSettingsUI();
     }
+}
+
+function openAiPageWithQuestion(promptText) {
+    navigate('ai');
+    switchAiTab('chat');
+    askAiQuestion(promptText);
 }
 
 // ==========================================
@@ -577,37 +589,26 @@ function getCategoryMeta(category) {
 
     switch (category) {
         case 'Food':
-            return { icon: 'bi-cup-hot', class: 'cat-avatar-food' };
             return { icon: 'bi-cup-hot', emoji: '🍔', class: 'cat-avatar-food' };
         case 'Transportation':
-            return { icon: 'bi-car-front', class: 'cat-avatar-transport' };
             return { icon: 'bi-car-front', emoji: '🚗', class: 'cat-avatar-transport' };
         case 'Entertainment':
-            return { icon: 'bi-film', class: 'cat-avatar-entertainment' };
             return { icon: 'bi-film', emoji: '🎬', class: 'cat-avatar-entertainment' };
         case 'Shopping':
-            return { icon: 'bi-bag-check', class: 'cat-avatar-shopping' };
             return { icon: 'bi-bag-check', emoji: '🛍️', class: 'cat-avatar-shopping' };
         case 'Bills':
-            return { icon: 'bi-lightning-charge', class: 'cat-avatar-bills' };
             return { icon: 'bi-lightning-charge', emoji: '💡', class: 'cat-avatar-bills' };
         case 'Healthcare':
-            return { icon: 'bi-heart-pulse', class: 'cat-avatar-healthcare' };
             return { icon: 'bi-heart-pulse', emoji: '💊', class: 'cat-avatar-healthcare' };
         case 'Education':
-            return { icon: 'bi-book', class: 'cat-avatar-education' };
             return { icon: 'bi-book', emoji: '📚', class: 'cat-avatar-education' };
         case 'Investments':
-            return { icon: 'bi-coin', class: 'cat-avatar-investments' };
             return { icon: 'bi-coin', emoji: '🪙', class: 'cat-avatar-investments' };
         case 'Debt':
-            return { icon: 'bi-credit-card-2-front', class: 'cat-avatar-debt' };
             return { icon: 'bi-credit-card-2-front', emoji: '💳', class: 'cat-avatar-debt' };
         case 'Gifts':
-            return { icon: 'bi-gift', class: 'cat-avatar-gifts' };
             return { icon: 'bi-gift', emoji: '🎁', class: 'cat-avatar-gifts' };
         default:
-            return { icon: 'bi-tag', class: 'cat-avatar-other' };
             return { icon: 'bi-tag', emoji: '📦', class: 'cat-avatar-other' };
     }
 }
@@ -2368,10 +2369,10 @@ function renderAiStatusBanner() {
     const badge = document.getElementById('ai-diag-engine-badge');
     if (badge) {
         if (key) {
-            badge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
+            badge.className = 'badge bg-white bg-opacity-20 text-white border border-white-50 small';
             badge.innerHTML = '<i class="bi bi-stars me-1"></i>Gemini Live AI';
         } else {
-            badge.className = 'badge bg-primary-subtle text-primary border border-primary-subtle small';
+            badge.className = 'badge bg-white bg-opacity-20 text-white border border-white-50 small';
             badge.innerHTML = '<i class="bi bi-cpu me-1"></i>Built-in AI';
         }
     }
@@ -2528,17 +2529,23 @@ Provide:
             }
             if (summaryEl) summaryEl.innerHTML = formatAiResponseHtml(geminiResponse);
             generateLocalAiSpendingAudit(ctx, true);
+            updateAiHeroMetrics(ctx);
+            renderAiActionPlan(ctx);
         } else {
             generateLocalAiSpendingAudit(ctx);
+            updateAiHeroMetrics(ctx);
+            renderAiActionPlan(ctx);
         }
     } catch (err) {
         console.warn("Gemini Live audit failed, using built-in AI:", err);
         generateLocalAiSpendingAudit(ctx);
+        updateAiHeroMetrics(ctx);
+        renderAiActionPlan(ctx);
         showToast("Using built-in AI advisor (Gemini API offline or invalid key).", "info");
     } finally {
         if (btn) {
             btn.disabled = false;
-            btn.innerHTML = '<i class="bi bi-magic me-1"></i>Analyze My Finances';
+            btn.innerHTML = '<i class="bi bi-magic me-1"></i>Scan &amp; Audit';
         }
     }
 }
@@ -2581,6 +2588,19 @@ function generateLocalAiSpendingAudit(ctx, cardsOnly = false) {
         }
         if (summaryEl) {
             summaryEl.textContent = summaryText;
+        }
+
+        // Keep Dashboard AI Snapshot Tab synced
+        const dashSnapEl = document.getElementById('dash-ai-snapshot-text');
+        if (dashSnapEl) {
+            dashSnapEl.innerHTML = `<strong class="${verdictClass} d-block mb-1">${escapeHtml(verdict)}</strong><span>${escapeHtml(summaryText)}</span>`;
+        }
+        const dashBadgeEl = document.getElementById('dash-ai-engine-badge');
+        if (dashBadgeEl) {
+            const hasKey = Boolean(getGeminiApiKey());
+            dashBadgeEl.innerHTML = hasKey
+                ? '<i class="bi bi-stars me-1"></i>Gemini AI Ready'
+                : '<i class="bi bi-cpu-fill me-1"></i>Built-in AI';
         }
     }
 
@@ -2691,6 +2711,7 @@ function generateLocalAiSpendingAudit(ctx, cardsOnly = false) {
 }
 
 function askAiQuestion(promptText) {
+    switchAiTab('chat');
     const input = document.getElementById('ai-query-input');
     if (input) {
         input.value = promptText;
@@ -2703,12 +2724,47 @@ async function submitAiQuery() {
     const btn = document.getElementById('btn-ai-submit');
     const resBox = document.getElementById('ai-response-box');
     const resContent = document.getElementById('ai-response-content');
+    const thread = document.getElementById('ai-chat-thread');
 
     if (!input) return;
     const query = input.value.trim();
     if (!query) {
         showToast("Please enter a question for the advisor.", "warning");
         return;
+    }
+
+    // Switch to chat tab so the user sees the conversation immediately
+    switchAiTab('chat');
+
+    // Clear input
+    input.value = '';
+
+    // Append User Bubble to Chat Feed
+    if (thread) {
+        const userDiv = document.createElement('div');
+        userDiv.className = 'ai-msg ai-msg-user d-flex justify-content-end mb-3';
+        userDiv.innerHTML = `
+            <div class="ai-bubble-user p-2 px-3 shadow-xs small">
+                ${escapeHtml(query)}
+            </div>
+        `;
+        thread.appendChild(userDiv);
+
+        // Append Typing Indicator Bubble
+        const typingDiv = document.createElement('div');
+        typingDiv.id = 'ai-chat-typing';
+        typingDiv.className = 'ai-msg ai-msg-typing d-flex gap-2 mb-3';
+        typingDiv.innerHTML = `
+            <div class="cat-avatar cat-avatar-custom flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.95rem;">
+                🤖
+            </div>
+            <div class="ai-bubble-bot p-2 px-3 border shadow-xs small d-flex align-items-center">
+                <span class="text-muted me-2" style="font-size: 0.75rem;">Analyzing your finances</span>
+                <div class="ai-typing-dots"><span></span><span></span><span></span></div>
+            </div>
+        `;
+        thread.appendChild(typingDiv);
+        thread.scrollTop = thread.scrollHeight;
     }
 
     if (resBox) resBox.classList.remove('d-none');
@@ -2719,6 +2775,7 @@ async function submitAiQuery() {
 
     const ctx = buildFinancialContextPayload();
     const apiKey = getGeminiApiKey();
+    let aiResponseHtml = '';
 
     try {
         if (apiKey && navigator.onLine) {
@@ -2734,19 +2791,43 @@ async function submitAiQuery() {
 Answer the user's question directly, practically, and with exact numbers from their finances. Use bullet points and clear recommendations. Keep length under 180 words.`;
 
             const aiText = await callGeminiAPI(systemPrompt, query);
-            if (resContent) resContent.innerHTML = formatAiResponseHtml(aiText);
+            aiResponseHtml = formatAiResponseHtml(aiText);
         } else {
-            const localAnswer = generateLocalAiAnswer(query, ctx);
-            if (resContent) resContent.innerHTML = localAnswer;
+            aiResponseHtml = generateLocalAiAnswer(query, ctx);
         }
     } catch (err) {
         console.warn("Live Gemini query error, falling back to local reasoning:", err);
         const localAnswer = generateLocalAiAnswer(query, ctx);
-        if (resContent) {
-            resContent.innerHTML = `${localAnswer}<div class="mt-2 text-muted" style="font-size: 0.72rem;"><em>Note: Generated via built-in advisor engine (Gemini API unavailable or offline).</em></div>`;
-        }
+        aiResponseHtml = `${localAnswer}<div class="mt-2 text-muted" style="font-size: 0.72rem;"><em>Note: Generated via built-in advisor engine (Gemini API unavailable or offline).</em></div>`;
     } finally {
         if (btn) btn.disabled = false;
+
+        // Remove typing indicator
+        const typingEl = document.getElementById('ai-chat-typing');
+        if (typingEl) typingEl.remove();
+
+        // Append Bot Response Bubble to Chat Feed
+        if (thread) {
+            const botDiv = document.createElement('div');
+            botDiv.className = 'ai-msg ai-msg-bot d-flex gap-2 mb-3';
+            const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            botDiv.innerHTML = `
+                <div class="cat-avatar cat-avatar-custom flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.95rem;">
+                    🤖
+                </div>
+                <div class="ai-bubble-bot p-3 border shadow-xs small" style="max-width: 85%;">
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <span class="fw-bold text-primary" style="font-size: 0.78rem;">Antigravity AI Advisor</span>
+                        <span class="text-muted" style="font-size: 0.65rem;">${nowTime}</span>
+                    </div>
+                    <div class="ai-bubble-content">${aiResponseHtml}</div>
+                </div>
+            `;
+            thread.appendChild(botDiv);
+            thread.scrollTop = thread.scrollHeight;
+        }
+
+        if (resContent) resContent.innerHTML = aiResponseHtml;
     }
 }
 
@@ -2886,6 +2967,335 @@ function generateLocalAiAnswer(query, ctx) {
 }
 
 // ==========================================
+// Redesigned AI Advisor Tab Functions
+// ==========================================
+function switchAiTab(tabKey) {
+    const tabs = ['audit', 'chat', 'simulator'];
+    tabs.forEach(t => {
+        const btn = document.getElementById(`ai-tab-btn-${t}`);
+        const panel = document.getElementById(`ai-panel-${t}`);
+        if (btn) btn.classList.toggle('active', t === tabKey);
+        if (panel) panel.classList.toggle('d-none', t !== tabKey);
+    });
+}
+
+function clearAiChat() {
+    const thread = document.getElementById('ai-chat-thread');
+    if (thread) {
+        thread.innerHTML = `
+            <div class="ai-msg ai-msg-bot d-flex gap-2 mb-3">
+                <div class="cat-avatar cat-avatar-custom flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.95rem;">
+                    🤖
+                </div>
+                <div class="ai-bubble-bot p-3 border shadow-xs small" style="max-width: 85%;">
+                    <div class="fw-bold text-primary mb-1">Antigravity Financial Advisor</div>
+                    <div>Hello! I have loaded your live financial records. Ask me anything about budgeting, saving, debt payoff strategies, or check if you can afford an upcoming expense.</div>
+                </div>
+            </div>
+        `;
+    }
+}
+
+function updateAiHeroMetrics(ctx) {
+    if (!ctx) ctx = buildFinancialContextPayload();
+
+    // 1. Savings Rate
+    const savingsEl = document.getElementById('ai-hero-savings-rate');
+    if (savingsEl) {
+        savingsEl.textContent = `${ctx.savingsRate.toFixed(1)}%`;
+    }
+
+    // 2. Runway
+    const baselineBurn = ctx.monthlyNeeds > 0 ? ctx.monthlyNeeds : (ctx.monthlyExpenses * 0.7) || (ctx.income * 0.5) || 20000;
+    const runwayMonths = baselineBurn > 0 ? (ctx.emergencyFund / baselineBurn) : 0;
+    const runwayEl = document.getElementById('ai-hero-runway');
+    if (runwayEl) {
+        runwayEl.textContent = `${runwayMonths.toFixed(1)} Mo`;
+    }
+
+    // 3. Weekend Outings %
+    const weekendEl = document.getElementById('ai-hero-weekend-pct');
+    if (weekendEl) {
+        weekendEl.textContent = `${ctx.weekendPct}%`;
+    }
+
+    // 4. Health Score Calculation
+    let savingsScore = 0;
+    if (ctx.savingsRate >= 20) savingsScore = 30;
+    else if (ctx.savingsRate >= 10) savingsScore = Math.round(15 + ((ctx.savingsRate - 10) / 10) * 15);
+    else if (ctx.savingsRate > 0) savingsScore = Math.round((ctx.savingsRate / 10) * 15);
+
+    let budgetScore = 25;
+    Object.keys(state.budgets || {}).forEach(cat => {
+        const limit = Number(state.budgets[cat]) || 0;
+        const spent = Number(ctx.catTotals[cat]) || 0;
+        if (limit > 0 && spent > limit) {
+            budgetScore = Math.max(0, budgetScore - 7);
+        }
+    });
+    const wantsPct = ctx.income > 0 ? (ctx.monthlyWants / ctx.income) * 100 : 0;
+    if (wantsPct > 35) budgetScore = Math.max(0, budgetScore - 5);
+
+    let runwayScore = 0;
+    if (runwayMonths >= 6) runwayScore = 25;
+    else if (runwayMonths >= 3) runwayScore = Math.round(15 + ((runwayMonths - 3) / 3) * 10);
+    else if (runwayMonths >= 1) runwayScore = Math.round(5 + ((runwayMonths - 1) / 2) * 10);
+    else runwayScore = Math.max(0, Math.round(runwayMonths * 5));
+
+    let debtScore = 20;
+    if (ctx.totalAssets > 0) {
+        const debtRatio = (ctx.totalDebts / ctx.totalAssets) * 100;
+        if (debtRatio === 0) debtScore = 20;
+        else if (debtRatio <= 25) debtScore = 18;
+        else if (debtRatio <= 50) debtScore = 14;
+        else if (debtRatio <= 80) debtScore = 8;
+        else debtScore = 3;
+    } else if (ctx.totalDebts > 0) {
+        debtScore = 2;
+    }
+
+    const totalScore = Math.min(100, Math.max(0, savingsScore + budgetScore + runwayScore + debtScore));
+    const scoreEl = document.getElementById('ai-hero-score');
+    const gradeEl = document.getElementById('ai-hero-grade');
+
+    if (scoreEl) scoreEl.textContent = totalScore;
+    if (gradeEl) {
+        if (totalScore >= 80) {
+            gradeEl.className = 'badge bg-success';
+            gradeEl.textContent = 'Fortress (A+)';
+        } else if (totalScore >= 65) {
+            gradeEl.className = 'badge bg-primary';
+            gradeEl.textContent = 'Stable (B+)';
+        } else if (totalScore >= 50) {
+            gradeEl.className = 'badge bg-warning text-dark';
+            gradeEl.textContent = 'Fair (C)';
+        } else {
+            gradeEl.className = 'badge bg-danger';
+            gradeEl.textContent = 'Needs Care (D)';
+        }
+    }
+}
+
+function renderAiActionPlan(ctx) {
+    const container = document.getElementById('ai-action-plan-container');
+    if (!container) return;
+    if (!ctx) ctx = buildFinancialContextPayload();
+
+    const actions = [];
+
+    // Action 1: High Interest Debt or Cash Surplus
+    if (ctx.creditCardDebt > 0) {
+        actions.push({
+            icon: 'bi-credit-card-2-front-fill',
+            color: 'danger',
+            title: `Pay Off ₹${ctx.creditCardDebt.toLocaleString('en-IN')} Credit Card Debt`,
+            desc: `Credit card interest runs at ~36–42% APR. Clearing this balance saves ~₹${Math.round(ctx.creditCardDebt * 0.035).toLocaleString('en-IN')}/mo in compound interest charges.`,
+            btnText: 'Review Net Worth & Debt',
+            btnAction: "navigate('reports')"
+        });
+    } else if (ctx.savings > 5000) {
+        actions.push({
+            icon: 'bi-piggy-bank-fill',
+            color: 'success',
+            title: `Deploy ₹${Math.round(ctx.savings * 0.7).toLocaleString('en-IN')} Monthly Surplus`,
+            desc: `You have positive uncommitted cashflow. Allocate 70% towards your liquid Emergency Cushion or Index SIP to maximize compound growth.`,
+            btnText: 'View 50/30/20 Plan',
+            btnAction: "navigate('dashboard'); switchAdvisorTab('503020')"
+        });
+    }
+
+    // Action 2: Weekend Spending or Discretionary Wants
+    if (ctx.weekendPct >= 40) {
+        const excessWeekend = Math.round(ctx.weekendSpend * 0.3);
+        actions.push({
+            icon: 'bi-calendar2-week-fill',
+            color: 'warning',
+            title: `Cap Weekend Dining & Outing Leaks`,
+            desc: `${ctx.weekendPct}% of your money is spent on weekends. Setting a weekly weekend cap of ₹${Math.round((ctx.income * 0.1) / 4).toLocaleString('en-IN')} will rescue ~₹${excessWeekend.toLocaleString('en-IN')} every month.`,
+            btnText: 'Filter Weekend Expenses',
+            btnAction: "navigate('expenses')"
+        });
+    } else if (ctx.income > 0 && (ctx.monthlyWants / ctx.income) > 0.3) {
+        const excess = Math.round(ctx.monthlyWants - (ctx.income * 0.3));
+        actions.push({
+            icon: 'bi-cart-x-fill',
+            color: 'warning',
+            title: `Trim Discretionary Wants by ₹${excess.toLocaleString('en-IN')}`,
+            desc: `Your non-essential spending is currently ${(ctx.monthlyWants / ctx.income * 100).toFixed(1)}% (exceeding the 30% golden rule). Use the 48-Hour Wishlist Cool-off to filter impulses.`,
+            btnText: 'Open 48-Hour Wishlist',
+            btnAction: "navigate('dashboard'); switchAdvisorTab('controls')"
+        });
+    } else {
+        actions.push({
+            icon: 'bi-shield-check',
+            color: 'primary',
+            title: `Maintain 50/30/20 Cashflow Split`,
+            desc: `Your discretionary spending is well controlled. Keep needs at ≤50% and direct the remainder into debt payoff and wealth creation.`,
+            btnText: 'Check Budget Limits',
+            btnAction: "navigate('settings'); switchSettingsTab('categories')"
+        });
+    }
+
+    // Action 3: Emergency Runway or Subscriptions
+    const baselineBurn = ctx.monthlyNeeds > 0 ? ctx.monthlyNeeds : (ctx.monthlyExpenses * 0.7) || (ctx.income * 0.5) || 20000;
+    const runwayMonths = baselineBurn > 0 ? (ctx.emergencyFund / baselineBurn) : 0;
+
+    if (runwayMonths < 6) {
+        const targetFund = Math.round(baselineBurn * 6);
+        const gap = Math.max(0, targetFund - ctx.emergencyFund);
+        actions.push({
+            icon: 'bi-shield-lock-fill',
+            color: 'info',
+            title: `Build 6-Month Emergency Shield`,
+            desc: `Current runway is ${runwayMonths.toFixed(1)} months. Building an emergency cushion of ₹${targetFund.toLocaleString('en-IN')} (gap: ₹${gap.toLocaleString('en-IN')}) protects you from life uncertainties.`,
+            btnText: 'Update Emergency Fund',
+            btnAction: "navigate('settings'); switchSettingsTab('profile')"
+        });
+    } else if (ctx.totalSubscriptions > 0) {
+        actions.push({
+            icon: 'bi-arrow-repeat',
+            color: 'secondary',
+            title: `Audit ${ctx.subscriptionCount} Active Subscriptions (₹${ctx.totalSubscriptions.toLocaleString('en-IN')}/mo)`,
+            desc: `Recurring digital charges quietly accumulate. Cancelling just 1 underused subscription adds ₹6,000–₹12,000 back to your yearly wealth pool.`,
+            btnText: 'Manage Subscriptions',
+            btnAction: "navigate('dashboard'); switchAdvisorTab('controls')"
+        });
+    }
+
+    container.innerHTML = actions.slice(0, 3).map((act, idx) => `
+        <div class="p-3 mb-2 rounded-3 border bg-light d-flex align-items-start gap-3">
+            <div class="rounded-circle bg-${act.color} bg-opacity-10 text-${act.color} p-2 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 40px; height: 40px;">
+                <i class="bi ${act.icon} fs-5"></i>
+            </div>
+            <div class="flex-grow-1 min-w-0">
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-1 mb-1">
+                    <strong class="small text-dark">${idx + 1}. ${escapeHtml(act.title)}</strong>
+                    <button class="btn btn-sm btn-link text-primary p-0 text-decoration-none" style="font-size: 0.72rem;" onclick="${act.btnAction}; return false;">
+                        ${act.btnText} <i class="bi bi-arrow-right"></i>
+                    </button>
+                </div>
+                <div class="text-muted small" style="font-size: 0.78rem; line-height: 1.45;">
+                    ${escapeHtml(act.desc)}
+                </div>
+            </div>
+        </div>
+    `).join('');
+}
+
+function runAffordabilitySimulation() {
+    const nameInput = document.getElementById('sim-item-name');
+    const priceInput = document.getElementById('sim-item-price');
+    const typeInput = document.getElementById('sim-item-type');
+    const resultBox = document.getElementById('sim-result-box');
+
+    const name = (nameInput ? nameInput.value : '').trim() || 'Planned Purchase';
+    const price = parseFloat(priceInput ? priceInput.value : 0) || 0;
+    const type = typeInput ? typeInput.value : 'unwanted';
+
+    if (price <= 0) {
+        showToast("Please enter a valid purchase price.", "warning");
+        return;
+    }
+
+    const ctx = buildFinancialContextPayload();
+    const monthlyIncome = ctx.income > 0 ? ctx.income : 1;
+    const currentSurplus = ctx.savings; // income - monthlyExpenses
+    const dailyIncome = monthlyIncome / 30;
+    const hoursOfWork = Math.round((price / (monthlyIncome / (22 * 8))) * 10) / 10;
+    const daysOfIncome = Math.round((price / dailyIncome) * 10) / 10;
+
+    const projectedWants = type === 'unwanted' ? ctx.monthlyWants + price : ctx.monthlyWants;
+    const projectedWantsPct = (projectedWants / monthlyIncome) * 100;
+    const remainingAfter = currentSurplus - price;
+
+    let verdict = "";
+    let badgeClass = "";
+    let alertClass = "";
+    let explanation = "";
+
+    if (ctx.creditCardDebt > 0) {
+        verdict = "Not Recommended: Clear Credit Card Debt First 🛑";
+        badgeClass = "bg-danger";
+        alertClass = "border-danger";
+        explanation = `You have <strong>₹${ctx.creditCardDebt.toLocaleString('en-IN')}</strong> in active credit card debt charging ~40% APR. Spending ₹${price.toLocaleString('en-IN')} on discretionary items compounds interest penalties. Paying off your card gives an instant guaranteed 40% return.`;
+    } else if (remainingAfter < 0) {
+        verdict = "Deficit Warning: Exceeds Monthly Surplus ⚠️";
+        badgeClass = "bg-danger";
+        alertClass = "border-danger";
+        explanation = `Buying this causes your monthly spending to exceed your income by <strong>₹${Math.abs(remainingAfter).toLocaleString('en-IN')}</strong>. This forces you to dip into savings or borrow.`;
+    } else if (type === 'unwanted' && projectedWantsPct > 35) {
+        verdict = "Caution: Breaches 50/30/20 Discretionary Cap 🟡";
+        badgeClass = "bg-warning text-dark";
+        alertClass = "border-warning";
+        explanation = `This purchase will push your non-essential wants to <strong>${projectedWantsPct.toFixed(1)}%</strong> of your income (above the 30% safe threshold). If this is not urgent, waiting 48 hours is recommended.`;
+    } else {
+        verdict = "Safe to Buy: Fits Comfortably Within Budget 🟢";
+        badgeClass = "bg-success";
+        alertClass = "border-success";
+        explanation = `You will still have <strong>₹${remainingAfter.toLocaleString('en-IN')}</strong> in uncommitted savings this month, and your 50/30/20 balance remains healthy (${projectedWantsPct.toFixed(1)}% wants).`;
+    }
+
+    if (resultBox) {
+        resultBox.className = `p-3 rounded-3 border bg-white shadow-xs ${alertClass} d-block`;
+        resultBox.innerHTML = `
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                <span class="badge ${badgeClass} px-2 py-1 fs-6">${verdict}</span>
+                <span class="text-muted small">Impact Analysis: <strong>${escapeHtml(name)}</strong></span>
+            </div>
+            <p class="small text-dark mb-3" style="line-height: 1.55;">${explanation}</p>
+            <div class="row g-2 mb-3 text-center">
+                <div class="col-4">
+                    <div class="p-2 border rounded-3 bg-light">
+                        <div class="text-muted small" style="font-size: 0.7rem;">Labor Cost</div>
+                        <strong class="small text-dark">${hoursOfWork} Hours</strong>
+                    </div>
+                </div>
+                <div class="col-4">
+                    <div class="p-2 border rounded-3 bg-light">
+                        <div class="text-muted small" style="font-size: 0.7rem;">Income Cost</div>
+                        <strong class="small text-dark">${daysOfIncome} Days</strong>
+                    </div>
+                </div>
+                <div class="col-4">
+                    <div class="p-2 border rounded-3 bg-light">
+                        <div class="text-muted small" style="font-size: 0.7rem;">Remaining Buffer</div>
+                        <strong class="small ${remainingAfter >= 0 ? 'text-success' : 'text-danger'}">₹${remainingAfter.toLocaleString('en-IN')}</strong>
+                    </div>
+                </div>
+            </div>
+            <div class="d-flex justify-content-end gap-2 flex-wrap">
+                <button class="btn btn-outline-secondary btn-sm" onclick="askAiQuestion('Evaluate purchase feasibility of ${escapeHtml(name)} for ₹${price}')">
+                    <i class="bi bi-robot me-1"></i>Ask Copilot Deep Dive
+                </button>
+                <button class="btn btn-outline-primary btn-sm" onclick="addSimulatorItemToWishlist('${escapeHtml(name)}', ${price})">
+                    <i class="bi bi-hourglass-split me-1"></i>Park in 48-Hr Wishlist
+                </button>
+            </div>
+        `;
+    }
+}
+
+function addSimulatorItemToWishlist(name, price) {
+    if (!state.wishlist) state.wishlist = [];
+    const wishItem = {
+        id: 'wish_' + Date.now(),
+        name: name,
+        price: Number(price),
+        category: 'Shopping',
+        reason: 'Paused via Affordability Simulator',
+        created_at: new Date().toISOString(),
+        cool_off_hours: 48,
+        status: 'cooling'
+    };
+    state.wishlist.unshift(wishItem);
+    persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
+    if (state.user && state.user.uid && !state.user.is_anonymous && typeof db !== 'undefined') {
+        db.ref(`users/${state.user.uid}/wishlist/${wishItem.id}`).set(wishItem);
+    }
+    showToast(`"${name}" placed in 48-Hour Wishlist cool-off!`, 'success');
+}
+
+// ==========================================
 // Mobile-Friendly Transaction Renderers
 // ==========================================
 function renderRecentExpensesTable() {
@@ -2909,13 +3319,11 @@ function renderRecentExpensesTable() {
             const meta = getCategoryMeta(exp.category);
             return `
                 <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom">
-                    <div class="d-flex align-items-center min-w-0">
-                        <div class="cat-avatar ${meta.class} me-2 me-md-3 flex-shrink-0">
-                            <i class="bi ${meta.icon}"></i>
+                    <div class="d-flex align-items-center min-w-0 flex-grow-1 me-2">
                         <div class="cat-avatar ${meta.class} me-2 me-md-3 flex-shrink-0" style="font-size: 1.15rem;">
                             ${meta.emoji ? `<span>${meta.emoji}</span>` : `<i class="bi ${meta.icon}"></i>`}
                         </div>
-                        <div class="min-w-0">
+                        <div class="min-w-0 flex-grow-1">
                             <div class="fw-bold text-truncate small">${escapeHtml(exp.description || exp.category)}</div>
                             <div class="text-muted text-truncate" style="font-size: 0.75rem;">
                                 ${formatDateDisplay(exp.date)} • 
@@ -2924,7 +3332,7 @@ function renderRecentExpensesTable() {
                             </div>
                         </div>
                     </div>
-                    <div class="text-end flex-shrink-0 ms-2">
+                    <div class="text-end flex-shrink-0">
                         <div class="fw-bold small text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
                             ₹${Number(exp.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </div>
@@ -3038,13 +3446,11 @@ function renderExpensesTable() {
             const meta = getCategoryMeta(exp.category);
             return `
                 <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom">
-                    <div class="d-flex align-items-center min-w-0">
-                        <div class="cat-avatar ${meta.class} me-2 me-md-3 flex-shrink-0">
-                            <i class="bi ${meta.icon}"></i>
+                    <div class="d-flex align-items-center min-w-0 flex-grow-1 me-2">
                         <div class="cat-avatar ${meta.class} me-2 me-md-3 flex-shrink-0" style="font-size: 1.15rem;">
                             ${meta.emoji ? `<span>${meta.emoji}</span>` : `<i class="bi ${meta.icon}"></i>`}
                         </div>
-                        <div class="min-w-0">
+                        <div class="min-w-0 flex-grow-1">
                             <div class="fw-bold text-truncate small">${escapeHtml(exp.description || exp.category)}</div>
                             <div class="text-muted text-truncate" style="font-size: 0.75rem;">
                                 ${formatDateDisplay(exp.date)} • 
@@ -3053,7 +3459,7 @@ function renderExpensesTable() {
                             </div>
                         </div>
                     </div>
-                    <div class="text-end flex-shrink-0 ms-2">
+                    <div class="text-end flex-shrink-0">
                         <div class="fw-bold small text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
                             ₹${Number(exp.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </div>
