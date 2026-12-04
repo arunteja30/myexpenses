@@ -3169,19 +3169,24 @@ function renderCategoryBudgets(currentMonthTotals = null) {
     const container = document.getElementById('dash-category-budgets');
     if (!container) return;
 
-    // Compute current month totals if not explicitly passed
+    // Compute current month totals & credit card split
     let totals = currentMonthTotals;
-    if (!totals) {
-        totals = {};
-        const now = new Date();
-        const sel = state.selectedMonth || { month: now.getMonth(), year: now.getFullYear() };
-        (state.expenses || []).forEach(exp => {
-            const d = new Date(exp.date);
-            if (d.getMonth() === sel.month && d.getFullYear() === sel.year) {
+    const ccCategoryTotals = {};
+    const nowBud = new Date();
+    const selBud = state.selectedMonth || { month: nowBud.getMonth(), year: nowBud.getFullYear() };
+    (state.expenses || []).forEach(exp => {
+        const d = new Date(exp.date);
+        if (d.getMonth() === selBud.month && d.getFullYear() === selBud.year) {
+            if (!currentMonthTotals) {
+                if (!totals) totals = {};
                 totals[exp.category] = (totals[exp.category] || 0) + (Number(exp.amount) || 0);
             }
-        });
-    }
+            if (exp.payment_method === 'credit_card') {
+                ccCategoryTotals[exp.category] = (ccCategoryTotals[exp.category] || 0) + (Number(exp.amount) || 0);
+            }
+        }
+    });
+    if (!totals) totals = {};
 
     // Collect every category (all default + custom + any extra keys from budgets/expenses)
     const allCats = getAllCategories();
@@ -3240,6 +3245,7 @@ function renderCategoryBudgets(currentMonthTotals = null) {
         const metaEmoji = item.emoji || getCategoryMeta(cat).emoji || '🏷️';
         const sym = getCurrencySymbol();
         const loc = getCurrencyLocale();
+        const ccSpent = Number(ccCategoryTotals[cat]) || 0;
 
         return `
             <div class="col-6 col-md-4">
@@ -3259,6 +3265,7 @@ function renderCategoryBudgets(currentMonthTotals = null) {
                             <span class="text-primary" style="font-size: 0.65rem;">Set</span>
                         </div>
                     `}
+                    ${ccSpent > 0 ? `<div class="text-danger mt-1" style="font-size: 0.63rem;">💳 ${sym}${ccSpent.toLocaleString(loc)} via Card</div>` : ''}
                 </div>
             </div>
         `;
@@ -6080,6 +6087,7 @@ function renderReportsChart(selectedType) {
     let unwantedTotal = 0;
 
     const categoryTotals = {};
+    const paymentTotals = {};
     const monthlyTotals = new Array(12).fill(0);
     const now = new Date();
     const currentYear = now.getFullYear();
@@ -6110,6 +6118,10 @@ function renderReportsChart(selectedType) {
         }
 
         categoryTotals[exp.category] = (categoryTotals[exp.category] || 0) + amt;
+        const payLabel = exp.payment_method === 'credit_card'
+            ? `💳 ${exp.card_name || 'Credit Card'}`
+            : '🏦 Savings / UPI';
+        paymentTotals[payLabel] = (paymentTotals[payLabel] || 0) + amt;
     });
 
     const unwantedPct = allTotal > 0 ? (unwantedTotal / allTotal * 100).toFixed(1) : 0;
@@ -6220,6 +6232,29 @@ function renderReportsChart(selectedType) {
                 datasets: [{
                     data: [wantedTotal, unwantedTotal],
                     backgroundColor: ['#28a745', '#ffc107']
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: { legend: { position: 'bottom' } }
+            }
+        };
+    } else if (chartType === 'payment') {
+        const filterSuffix = monthFilter === 'current' ? ' (This Month)' : (monthFilter === 'last' ? ' (Last Month)' : ' (All Time)');
+        document.getElementById('reports-chart-title').textContent = `Spending by Payment / Card${filterSuffix}`;
+        const payLabels = Object.keys(paymentTotals);
+        const payData = Object.values(paymentTotals);
+        const payColors = payLabels.map((lbl, idx) =>
+            lbl.startsWith('🏦') ? '#0d6efd' : ['#dc3545', '#fd7e14', '#6610f2', '#e83e8c', '#20c997'][idx % 5]
+        );
+        chartConfig = {
+            type: 'doughnut',
+            data: {
+                labels: payLabels.length ? payLabels : ['No Expenses'],
+                datasets: [{
+                    data: payData.length ? payData : [0],
+                    backgroundColor: payColors.length ? payColors : ['#0d6efd']
                 }]
             },
             options: {

@@ -44,7 +44,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=75" rel="stylesheet">
+    <link href="static/css/style.css?v=77" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -1492,25 +1492,31 @@
                     </div>
 
                     <!-- Chart Selector (Scrollable Pill Segment) -->
-                    <div class="nav-scroller mb-3">
-                        <div class="d-flex gap-2 flex-nowrap p-1 bg-light rounded-pill border" role="group">
+                    <div class="d-flex justify-content-center mb-3">
+                        <div class="d-flex flex-wrap justify-content-center gap-2 p-1 bg-light rounded-4 border" role="group">
                             <input type="radio" class="btn-check" name="repChartType" id="rep-cat"
                                 value="category" checked onchange="renderReportsChart(this.value)">
-                            <label class="btn btn-outline-primary border-0 rounded-pill btn-sm text-nowrap flex-fill py-1 px-3" for="rep-cat">
+                            <label class="btn btn-outline-primary border-0 rounded-pill btn-sm text-nowrap py-1 px-3" for="rep-cat">
                                 <i class="bi bi-pie-chart me-1"></i> Categories
                             </label>
 
                             <input type="radio" class="btn-check" name="repChartType" id="rep-monthly"
                                 value="monthly" onchange="renderReportsChart(this.value)">
-                            <label class="btn btn-outline-primary border-0 rounded-pill btn-sm text-nowrap flex-fill py-1 px-3"
+                            <label class="btn btn-outline-primary border-0 rounded-pill btn-sm text-nowrap py-1 px-3"
                                 for="rep-monthly">
                                 <i class="bi bi-graph-up me-1"></i> Monthly Trends
                             </label>
 
                             <input type="radio" class="btn-check" name="repChartType" id="rep-types"
                                 value="expense_type" onchange="renderReportsChart(this.value)">
-                            <label class="btn btn-outline-primary border-0 rounded-pill btn-sm text-nowrap flex-fill py-1 px-3" for="rep-types">
+                            <label class="btn btn-outline-primary border-0 rounded-pill btn-sm text-nowrap py-1 px-3" for="rep-types">
                                 <i class="bi bi-ui-checks-grid me-1"></i> Wanted vs Unwanted
+                            </label>
+
+                            <input type="radio" class="btn-check" name="repChartType" id="rep-payment"
+                                value="payment" onchange="renderReportsChart(this.value)">
+                            <label class="btn btn-outline-primary border-0 rounded-pill btn-sm text-nowrap py-1 px-3" for="rep-payment">
+                                <i class="bi bi-credit-card me-1"></i> By Payment / Card
                             </label>
                         </div>
                     </div>
@@ -2892,7 +2898,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script src="static/js/app.js?v=75"></script>
+    <script src="static/js/app.js?v=77"></script>
 </body>
 
 </html>
