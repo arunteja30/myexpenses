@@ -3035,8 +3035,43 @@ function deleteSubscription(id) {
 // AI Financial Advisor & Spending Analyst Engine
 // ==========================================
 
-function getGeminiApiKey() {
+let sharedFirebaseGeminiKey = '';
+let sharedGeminiListenerBound = false;
+
+function initSharedGeminiKeyListener() {
+    if (!isFirebaseReady || !db || sharedGeminiListenerBound) return;
+    sharedGeminiListenerBound = true;
+    try {
+        db.ref('app_config/gemini_key').on('value', snapshot => {
+            const val = snapshot.val();
+            if (typeof val === 'string' && val.trim()) {
+                sharedFirebaseGeminiKey = val.trim();
+                initGeminiSettingsUI();
+                renderAiStatusBanner();
+            } else {
+                sharedFirebaseGeminiKey = '';
+                initGeminiSettingsUI();
+                renderAiStatusBanner();
+            }
+        }, err => {
+            // Re-allow binding after user authenticates if public read is restricted by RTDB rules
+            sharedGeminiListenerBound = false;
+        });
+    } catch (e) {
+        sharedGeminiListenerBound = false;
+    }
+}
+
+function getPersonalGeminiApiKey() {
     return (localStorage.getItem(STORAGE_KEYS.GEMINI_KEY) || '').trim();
+}
+
+function getGeminiApiKey() {
+    const isLoggedIn = Boolean(state.user && !state.user.isGuest);
+    if (isLoggedIn) {
+        return sharedFirebaseGeminiKey || getPersonalGeminiApiKey() || '';
+    }
+    return getPersonalGeminiApiKey();
 }
 
 function setGeminiApiKey(key) {
@@ -3105,24 +3140,40 @@ function handleRemoveGeminiKey() {
 }
 
 function initGeminiSettingsUI() {
+    const isLoggedIn = Boolean(state.user && !state.user.isGuest);
+    const personalKey = getPersonalGeminiApiKey();
     const key = getGeminiApiKey();
     const keyInput = document.getElementById('settings-gemini-key');
     const statusBadge = document.getElementById('settings-gemini-status');
     const removeBtn = document.getElementById('btn-remove-gemini-key');
+    const formWrap = document.getElementById('settings-gemini-form-wrap');
+    const descEl = document.getElementById('settings-gemini-desc');
     const activeModel = discoveredGeminiModel || localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || '';
 
-    if (keyInput && key) keyInput.value = key;
+    if (formWrap) {
+        formWrap.classList.toggle('d-none', isLoggedIn && Boolean(sharedFirebaseGeminiKey));
+    }
+    if (descEl) {
+        if (isLoggedIn && sharedFirebaseGeminiKey) {
+            descEl.innerHTML = '<strong>Gemini Live AI &amp; Camera Receipt Vision</strong> are enabled automatically for your signed-in account.';
+        } else {
+            descEl.innerHTML = '<strong>Built-in AI</strong> works automatically offline &amp; online with zero setup. Optionally add your own Google Gemini API key below to unlock <strong>Live AI &amp; Camera Receipt Vision</strong>.';
+        }
+    }
+
+    if (keyInput) keyInput.value = personalKey || '';
     if (statusBadge) {
         if (key) {
+            const modeLabel = (isLoggedIn && sharedFirebaseGeminiKey) ? ' • Cloud Enabled' : '';
             statusBadge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
-            statusBadge.innerHTML = `<i class="bi bi-stars me-1"></i>Gemini Live Active${activeModel ? ` (${activeModel})` : ''}`;
+            statusBadge.innerHTML = `<i class="bi bi-stars me-1"></i>Gemini Live Active${activeModel ? ` (${activeModel})` : ''}${modeLabel}`;
         } else {
             statusBadge.className = 'badge bg-primary-subtle text-primary border border-primary-subtle small';
             statusBadge.innerHTML = '<i class="bi bi-cpu me-1"></i>Built-in AI Active';
         }
     }
     if (removeBtn) {
-        removeBtn.classList.toggle('d-none', !key);
+        removeBtn.classList.toggle('d-none', !personalKey);
     }
 }
 
@@ -6210,6 +6261,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initNetworkListeners();
     initMobilePullToRefresh();
     initSwipeToDeleteRows();
+    initSharedGeminiKeyListener();
     loadAllLocalData();
 
     if (!state.user) {
@@ -6253,6 +6305,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 setupUserDataListeners(user.uid);
                 syncLocalDataToCloud(user.uid);
+                initSharedGeminiKeyListener();
 
                 if (['landing', 'auth'].includes(state.activeView)) {
                     navigate('dashboard');
