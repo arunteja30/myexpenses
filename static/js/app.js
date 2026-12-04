@@ -484,7 +484,7 @@ async function acceptFamilySettlement(reqId) {
                 status: 'accepted',
                 acceptedAt: req.acceptedAt
             });
-            sendBackgroundPush([req.fromUid], 'Settlement Accepted', `${req.toName} accepted your ${getCurrencySymbol()}${req.amount} settlement.`, '/#family-splits', `stl_acc_${reqId}`);
+            sendBackgroundPush([req.fromUid], 'Settlement Accepted', `${req.toName} accepted your ${getCurrencySymbol()}${req.amount} settlement.`, '/#family-splits', `stl_accepted_${reqId}`);
         } catch (err) {
             console.warn("Accept settlement cloud sync failed:", err);
         }
@@ -512,7 +512,7 @@ async function declineFamilySettlement(reqId) {
                     status: 'declined',
                     declinedAt: req.declinedAt
                 });
-                sendBackgroundPush([req.fromUid], 'Settlement Declined', `${req.toName} declined your ${getCurrencySymbol()}${req.amount} settlement.`, '/#family-splits', `stl_dec_${reqId}`);
+                sendBackgroundPush([req.fromUid], 'Settlement Declined', `${req.toName} declined your ${getCurrencySymbol()}${req.amount} settlement.`, '/#family-splits', `stl_declined_${reqId}`);
             } catch (err) {
                 console.warn("Decline settlement cloud sync failed:", err);
             }
@@ -1952,6 +1952,10 @@ async function forgotPassword() {
 function clearSessionDataOnLogout(prevUid) {
     if (isFirebaseReady && db && prevUid) {
         try {
+            const devId = localStorage.getItem('spendwise_device_id');
+            if (devId) {
+                db.ref(`users/${prevUid}/fcmTokens/${devId}`).remove().catch(() => {});
+            }
             ['profile', 'goal', 'creditCards', 'incomes', 'budgets', 'net_worth', 'subscriptions', 'wishlist', 'customCategories', 'expenses'].forEach(node => {
                 db.ref(`users/${prevUid}/${node}`).off();
             });
@@ -8954,7 +8958,8 @@ function sendOsNotificationOnce(key, title, body) {
                     body,
                     icon: 'static/icons/icon-192x192.png',
                     badge: 'static/icons/icon-96x96.png',
-                    tag: key
+                    tag: key,
+                    renotify: false
                 });
             }).catch(() => {
                 new Notification(title, { body, icon: 'static/icons/icon-192x192.png' });
@@ -9054,8 +9059,13 @@ async function registerFcmPushToken() {
             serviceWorkerRegistration: reg || undefined
         });
         if (token) {
-            const tokenKey = token.slice(-24).replace(/[^a-zA-Z0-9_-]/g, '');
-            await db.ref(`users/${state.user.uid}/fcmTokens/${tokenKey}`).set({
+            let deviceId = localStorage.getItem('spendwise_device_id');
+            if (!deviceId) {
+                deviceId = 'dev_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+                localStorage.setItem('spendwise_device_id', deviceId);
+            }
+            localStorage.setItem('spendwise_fcm_token', token);
+            await db.ref(`users/${state.user.uid}/fcmTokens/${deviceId}`).set({
                 token,
                 updatedAt: new Date().toISOString()
             });
@@ -9123,54 +9133,6 @@ async function requestBrowserNotifications() {
     }
 }
 
-async function sendTestPushNotification() {
-    if (typeof Notification === 'undefined') {
-        showToast("Notifications are not supported in this browser.", "warning");
-        return;
-    }
-    if (Notification.permission !== 'granted') {
-        await requestBrowserNotifications();
-        if (Notification.permission !== 'granted') return;
-    }
-
-    if (state.user && !state.user.isGuest && typeof auth !== 'undefined' && auth && auth.currentUser && navigator.onLine) {
-        try {
-            await registerFcmPushToken();
-            const idToken = await auth.currentUser.getIdToken();
-            const res = await fetch(`${getApiBaseUrl()}/api/notify`, {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${idToken}`
-                },
-                body: JSON.stringify({
-                    targetUids: [state.user.uid],
-                    selfTest: true,
-                    title: 'SpendWise Test Alert',
-                    body: 'Background push notifications are working on this device!',
-                    url: '/',
-                    tag: 'spendwise-test-' + Date.now()
-                })
-            });
-            const data = await res.json().catch(() => ({}));
-            if (res.ok && data.sent > 0) {
-                showToast(`Test push sent to ${data.sent} device(s)!`, "success");
-                return;
-            }
-            if (res.ok && data.sent === 0) {
-                showToast("No FCM token found yet. Check app_config/fcm_vapid_key in Firebase RTDB.", "warning");
-            } else {
-                showToast(data?.error?.message || `Push server returned ${res.status}.`, "warning");
-            }
-        } catch (err) {
-            showToast(`Push test error: ${err.message}`, "warning");
-        }
-    }
-
-    sendOsNotificationOnce('manual_test_' + Date.now(), 'SpendWise Local Test Alert', 'Device notification banner is working!');
-    showToast("Local test notification triggered.", "info");
-}
-
 // Expose inline HTML event handlers globally for ES module compatibility
 Object.assign(window, {
     adjustAmount, applyCustomDateRange, applyFilters, askAiQuestion,
@@ -9194,7 +9156,7 @@ Object.assign(window, {
     openAiPageWithQuestion, openClearExpensesModal, openNotificationsModal,
     allowNotificationsFromBanner, dismissNotifPromptBanner,
     openReceiptCameraModal, openSetPinModal, pressPinDigit, promptInstallApp,
-    quickAddExpense, renderReportsChart, requestBrowserNotifications, sendTestPushNotification,
+    quickAddExpense, renderReportsChart, requestBrowserNotifications,
     requestCameraAccess, resetDashboardMonth, resetFilters,
     runAiSpendingAudit, searchFromTopBar, selectAllSplitMembers,
     selectCategoryEmoji, setDateRangeFilter, setLattePreset, setSimPrice,

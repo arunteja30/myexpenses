@@ -2,7 +2,7 @@
  * Service Worker for Smart Expense Manager (Static PWA)
  */
 
-const CACHE_NAME = 'expense-manager-static-v122';
+const CACHE_NAME = 'expense-manager-static-v126';
 
 const STATIC_ASSETS = [
     './',
@@ -147,6 +147,7 @@ self.addEventListener('push', (event) => {
             icon: 'static/icons/icon-192x192.png',
             badge: 'static/icons/icon-96x96.png',
             tag: notif.tag || 'spendwise-push',
+            renotify: false,
             data: { url: targetUrl }
         })
     );

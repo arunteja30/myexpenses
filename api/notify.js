@@ -74,9 +74,9 @@ export default async function handler(req, res) {
         return res.status(401).json({ error: { message: 'Sign in required.' } });
     }
 
-    const { targetUids, title, body, url, tag, selfTest } = req.body || {};
+    const { targetUids, title, body, url, tag } = req.body || {};
     const uids = Array.isArray(targetUids)
-        ? targetUids.filter(u => u && (selfTest === true || u !== fbUser.localId)).slice(0, 10)
+        ? targetUids.filter(u => u && u !== fbUser.localId).slice(0, 10)
         : [];
     if (uids.length === 0 || !title || !body) {
         return res.status(400).json({ error: { message: 'Missing targetUids, title, or body.' } });
@@ -95,9 +95,13 @@ export default async function handler(req, res) {
             if (!tokRes.ok) continue;
             const tokMap = await tokRes.json().catch(() => null);
             if (!tokMap || typeof tokMap !== 'object') continue;
+            const entries = Object.entries(tokMap).filter(([, t]) => Boolean(t?.token || (typeof t === 'string' && t)));
+            const seenTokens = new Set();
+            for (const [tokKey, tokVal] of entries) {
+                const fcmToken = tokVal?.token || tokVal;
+                if (!fcmToken || seenTokens.has(fcmToken)) continue;
+                seenTokens.add(fcmToken);
 
-            const tokens = Object.values(tokMap).map(t => t?.token || t).filter(Boolean);
-            for (const fcmToken of tokens) {
                 const msgRes = await fetch(
                     `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/messages:send`,
                     {
@@ -109,25 +113,31 @@ export default async function handler(req, res) {
                         body: JSON.stringify({
                             message: {
                                 token: fcmToken,
-                                notification: {
+                                data: {
                                     title: String(title).slice(0, 120),
-                                    body: String(body).slice(0, 300)
+                                    body: String(body).slice(0, 300),
+                                    url: String(url || '/'),
+                                    tag: String(tag || 'spendwise-push')
                                 },
                                 webpush: {
-                                    fcm_options: { link: url || '/' },
-                                    notification: {
-                                        title: String(title).slice(0, 120),
-                                        body: String(body).slice(0, 300),
-                                        icon: '/static/icons/icon-192x192.png',
-                                        badge: '/static/icons/icon-96x96.png',
-                                        tag: String(tag || 'spendwise-push')
-                                    }
+                                    headers: { Urgency: 'high' },
+                                    fcm_options: { link: url || '/' }
                                 }
                             }
                         })
                     }
                 );
-                if (msgRes.ok) sentCount++;
+                if (msgRes.ok) {
+                    sentCount++;
+                } else if (msgRes.status === 404 || msgRes.status === 400) {
+                    const errTxt = await msgRes.text().catch(() => '');
+                    if (/UNREGISTERED|NOT_FOUND|INVALID_ARGUMENT/i.test(errTxt)) {
+                        fetch(
+                            `${FIREBASE_DB_URL}/users/${encodeURIComponent(targetUid)}/fcmTokens/${encodeURIComponent(tokKey)}.json?access_token=${encodeURIComponent(accessToken)}`,
+                            { method: 'DELETE' }
+                        ).catch(() => {});
+                    }
+                }
             }
         }
 
