@@ -9123,6 +9123,54 @@ async function requestBrowserNotifications() {
     }
 }
 
+async function sendTestPushNotification() {
+    if (typeof Notification === 'undefined') {
+        showToast("Notifications are not supported in this browser.", "warning");
+        return;
+    }
+    if (Notification.permission !== 'granted') {
+        await requestBrowserNotifications();
+        if (Notification.permission !== 'granted') return;
+    }
+
+    if (state.user && !state.user.isGuest && typeof auth !== 'undefined' && auth && auth.currentUser && navigator.onLine) {
+        try {
+            await registerFcmPushToken();
+            const idToken = await auth.currentUser.getIdToken();
+            const res = await fetch(`${getApiBaseUrl()}/api/notify`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${idToken}`
+                },
+                body: JSON.stringify({
+                    targetUids: [state.user.uid],
+                    selfTest: true,
+                    title: 'SpendWise Test Alert',
+                    body: 'Background push notifications are working on this device!',
+                    url: '/',
+                    tag: 'spendwise-test-' + Date.now()
+                })
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.sent > 0) {
+                showToast(`Test push sent to ${data.sent} device(s)!`, "success");
+                return;
+            }
+            if (res.ok && data.sent === 0) {
+                showToast("No FCM token found yet. Check app_config/fcm_vapid_key in Firebase RTDB.", "warning");
+            } else {
+                showToast(data?.error?.message || `Push server returned ${res.status}.`, "warning");
+            }
+        } catch (err) {
+            showToast(`Push test error: ${err.message}`, "warning");
+        }
+    }
+
+    sendOsNotificationOnce('manual_test_' + Date.now(), 'SpendWise Local Test Alert', 'Device notification banner is working!');
+    showToast("Local test notification triggered.", "info");
+}
+
 // Expose inline HTML event handlers globally for ES module compatibility
 Object.assign(window, {
     adjustAmount, applyCustomDateRange, applyFilters, askAiQuestion,
@@ -9146,7 +9194,7 @@ Object.assign(window, {
     openAiPageWithQuestion, openClearExpensesModal, openNotificationsModal,
     allowNotificationsFromBanner, dismissNotifPromptBanner,
     openReceiptCameraModal, openSetPinModal, pressPinDigit, promptInstallApp,
-    quickAddExpense, renderReportsChart, requestBrowserNotifications,
+    quickAddExpense, renderReportsChart, requestBrowserNotifications, sendTestPushNotification,
     requestCameraAccess, resetDashboardMonth, resetFilters,
     runAiSpendingAudit, searchFromTopBar, selectAllSplitMembers,
     selectCategoryEmoji, setDateRangeFilter, setLattePreset, setSimPrice,

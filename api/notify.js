@@ -74,9 +74,9 @@ export default async function handler(req, res) {
         return res.status(401).json({ error: { message: 'Sign in required.' } });
     }
 
-    const { targetUids, title, body, url, tag } = req.body || {};
+    const { targetUids, title, body, url, tag, selfTest } = req.body || {};
     const uids = Array.isArray(targetUids)
-        ? targetUids.filter(u => u && u !== fbUser.localId).slice(0, 10)
+        ? targetUids.filter(u => u && (selfTest === true || u !== fbUser.localId)).slice(0, 10)
         : [];
     if (uids.length === 0 || !title || !body) {
         return res.status(400).json({ error: { message: 'Missing targetUids, title, or body.' } });
