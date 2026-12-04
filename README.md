@@ -37,7 +37,7 @@ See **[DEPLOYMENT.md](DEPLOYMENT.md)** for full instructions covering:
 - **Vercel** deployment
 - Required Environment Variables (`GEMINI_API_KEY`, `FIREBASE_SERVICE_ACCOUNT_JSON`, optional `REQUIRE_PRO`, `ALLOWED_ORIGIN`)
 - **Firebase Realtime Database Rules** (`database.rules.json`) and `app_config/fcm_vapid_key`
-- **Google Play Store (TWA)** packaging (`manifest.json`, `privacy.html`)
+- **Google Play Store (TWA) & Apple App Store (iOS Capacitor):** See **[STORE_RELEASE_GUIDE.md](STORE_RELEASE_GUIDE.md)** (`manifest.json`, `privacy.html`, `.well-known/assetlinks.json`, Xcode/Capacitor)
 
 ---
 
