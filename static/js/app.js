@@ -1466,6 +1466,7 @@ function updateUserUI() {
     if (setEmergency) setEmergency.value = state.profile.emergency_fund_balance ? state.profile.emergency_fund_balance : '';
 
     applyCurrencySymbolsToUI();
+    if (isPrivacyModeEnabled()) applyPrivacyMasking();
 }
 
 function updateBudgetsUI() {
@@ -1710,6 +1711,7 @@ function renderDashboard() {
     renderDashboardCharts(categoryMonthTotals);
     renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend);
     switchAdvisorTab(state.activeAdvisorTab || '503020');
+    if (isPrivacyModeEnabled()) applyPrivacyMasking();
 }
 
 function renderOnboardingChecklist() {
@@ -2740,6 +2742,7 @@ function updateNetWorthDisplay() {
     if (repNW) repNW.textContent = `${sym}${netWorth.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
     if (repAssets) repAssets.textContent = `${sym}${totalAssets.toLocaleString(loc)}`;
     if (repDebts) repDebts.textContent = `${sym}${totalDebts.toLocaleString(loc)}`;
+    if (isPrivacyModeEnabled()) applyPrivacyMasking();
 }
 
 function showNetWorthModal() {
@@ -4714,7 +4717,7 @@ function renderRecentExpensesTable() {
                         </div>
                     </div>
                     <div class="text-end flex-shrink-0">
-                        <div class="fw-bold small text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
+                        <div class="tx-amount fw-bold small text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
                             ₹${Number(exp.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                         </div>
                         <div class="d-flex justify-content-end gap-2 mt-1">
@@ -4845,6 +4848,7 @@ function toggleExpenseSelection(id, checkbox) {
         selectedExpenseIds.delete(id);
     }
     updateBulkSelectionUI();
+    if (isPrivacyModeEnabled()) applyPrivacyMasking();
 }
 
 function toggleSelectAllExpenses(masterCheckbox) {
@@ -4860,6 +4864,7 @@ function toggleSelectAllExpenses(masterCheckbox) {
         cb.checked = shouldSelect;
     });
     updateBulkSelectionUI();
+    if (isPrivacyModeEnabled()) applyPrivacyMasking();
 }
 
 async function deleteSelectedExpenses() {
@@ -4998,7 +5003,7 @@ function renderExpensesTable() {
                         </div>
                     </div>
                     <div class="text-end flex-shrink-0">
-                        <div class="fw-bold small text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
+                        <div class="tx-amount fw-bold small text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
                             ${sym}${Number(exp.amount).toLocaleString(loc, { minimumFractionDigits: 2 })}
                         </div>
                         <div class="d-flex justify-content-end gap-2 mt-1">
@@ -5015,6 +5020,7 @@ function renderExpensesTable() {
         }).join('');
     }
     updateBulkSelectionUI();
+    if (isPrivacyModeEnabled()) applyPrivacyMasking();
 }
 
 // ==========================================
@@ -5738,6 +5744,7 @@ function renderReportsChart(selectedType) {
     }
 
     adviceEl.innerHTML = insights.join('');
+    if (isPrivacyModeEnabled()) applyPrivacyMasking();
 }
 
 // ==========================================
@@ -5912,7 +5919,7 @@ function exportExpensesCSV() {
     showToast("Full CSV report downloaded!", "success");
 }
 
-function exportMonthlyPDF() {
+async function exportMonthlyPDF() {
     const now = new Date();
     const sel = state.selectedMonth || { month: now.getMonth(), year: now.getFullYear() };
     const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
@@ -6124,6 +6131,155 @@ function exportMonthlyPDF() {
 </body>
 </html>`;
 
+    // Try real binary PDF generation via jsPDF (works natively in mobile PWAs without print dialog)
+    if (window.jspdf && window.jspdf.jsPDF) {
+        try {
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+            const pdfCur = sym === '₹' ? 'INR ' : (sym === '€' ? 'EUR ' : (sym === '£' ? 'GBP ' : '$'));
+            const pFmt = (n) => `${pdfCur}${(Number(n) || 0).toLocaleString(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+            let y = 14;
+            const pageH = 282;
+            const checkPage = (needed = 10) => {
+                if (y + needed > pageH) {
+                    pdf.addPage();
+                    y = 14;
+                }
+            };
+            const sectionTitle = (title) => {
+                checkPage(14);
+                y += 3;
+                pdf.setFillColor(16, 185, 129);
+                pdf.rect(12, y - 3.5, 2, 5, 'F');
+                pdf.setFont('helvetica', 'bold');
+                pdf.setFontSize(11);
+                pdf.setTextColor(15, 23, 42);
+                pdf.text(title, 16, y);
+                y += 5;
+            };
+
+            // Header
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(16);
+            pdf.setTextColor(5, 150, 105);
+            pdf.text('SpendWise Financial Statement', 12, y);
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(9);
+            pdf.setTextColor(71, 85, 105);
+            pdf.text(`Period: ${periodLabel}  |  Generated: ${now.toLocaleDateString()}`, 198, y, { align: 'right' });
+            y += 5;
+            pdf.text(`Account: ${state.profile.username || 'User'}${state.profile.email ? ' (' + state.profile.email + ')' : ''}`, 12, y);
+            y += 3;
+            pdf.setDrawColor(16, 185, 129);
+            pdf.setLineWidth(0.6);
+            pdf.line(12, y, 198, y);
+            y += 7;
+
+            // KPI Summary Grid
+            pdf.setFontSize(9.5);
+            pdf.setFont('helvetica', 'bold');
+            pdf.setTextColor(15, 23, 42);
+            pdf.text(`Income: ${pFmt(income)}`, 12, y);
+            pdf.text(`Total Spent: ${pFmt(totalSpent)}`, 74, y);
+            pdf.text(`Net Savings: ${pFmt(netSavings)} (${savingsRate}%)`, 136, y);
+            y += 5;
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(8.5);
+            pdf.setTextColor(71, 85, 105);
+            pdf.text(`Needs: ${pFmt(needsTotal)} | Wants: ${pFmt(wantsTotal)} | Net Worth: ${pFmt(netWorth)} | Runway: ${runwayMonths} mo`, 12, y);
+            y += 6;
+
+            // Payment Split & Credit Cards
+            sectionTitle('Payment Split & Credit Cards');
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(9);
+            pdf.text(`Paid via Savings / UPI: ${pFmt(savingsSpentTotal)}    |    Paid via Credit Card: ${pFmt(ccSpentTotal)}`, 14, y);
+            y += 5;
+            if (cards.length > 0) {
+                cards.forEach(c => {
+                    checkPage(6);
+                    pdf.text(`- ${c.name}: Due ${pFmt(c.balance)}`, 16, y);
+                    y += 4.5;
+                });
+            }
+
+            // Category Spending & Limits
+            sectionTitle('Category Spending & Budget Limits');
+            pdf.setFontSize(8.5);
+            Array.from(allCatNames).forEach(cat => {
+                const spent = catTotals[cat] || 0;
+                const lim = Number((state.budgets || {})[cat]) || 0;
+                if (spent === 0 && lim === 0) return;
+                checkPage(6);
+                pdf.text(`${cat}`, 14, y);
+                pdf.text(`Spent: ${pFmt(spent)}${lim > 0 ? ' / Limit: ' + pFmt(lim) : ''}`, 196, y, { align: 'right' });
+                y += 4.5;
+            });
+
+            // Subscriptions
+            if (subs.length > 0) {
+                sectionTitle(`Recurring Subscriptions (Total: ${pFmt(totalSubs)}/mo)`);
+                pdf.setFontSize(8.5);
+                subs.forEach(s => {
+                    checkPage(6);
+                    pdf.text(`${s.name} (${s.category}) - Day ${Number(s.due_day) || 1}`, 14, y);
+                    pdf.text(pFmt(s.amount), 196, y, { align: 'right' });
+                    y += 4.5;
+                });
+            }
+
+            // Transactions Table
+            sectionTitle(`Transactions (${monthExpenses.length})`);
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(8.5);
+            pdf.setFillColor(241, 245, 249);
+            pdf.rect(12, y - 3.5, 186, 5.5, 'F');
+            pdf.text('Date', 14, y);
+            pdf.text('Description', 38, y);
+            pdf.text('Category', 98, y);
+            pdf.text('Paid From', 134, y);
+            pdf.text('Amount', 196, y, { align: 'right' });
+            y += 5.5;
+
+            pdf.setFont('helvetica', 'normal');
+            if (monthExpenses.length === 0) {
+                pdf.text('No transactions recorded for this period.', 14, y);
+                y += 5;
+            } else {
+                monthExpenses.forEach(exp => {
+                    checkPage(6);
+                    const payTxt = exp.payment_method === 'credit_card' ? (exp.card_name || 'Credit Card') : 'Savings/UPI';
+                    pdf.text(String(exp.date || '').slice(0, 10), 14, y);
+                    pdf.text(String(exp.description || exp.category || '').slice(0, 30), 38, y);
+                    pdf.text(String(exp.category || '').slice(0, 18), 98, y);
+                    pdf.text(String(payTxt).slice(0, 18), 134, y);
+                    pdf.text(pFmt(exp.amount), 196, y, { align: 'right' });
+                    y += 4.8;
+                });
+            }
+
+            // Total Row at end of transactions
+            checkPage(8);
+            pdf.setDrawColor(148, 163, 184);
+            pdf.line(12, y - 2, 198, y - 2);
+            y += 2.5;
+            pdf.setFont('helvetica', 'bold');
+            pdf.setFontSize(9.5);
+            pdf.text(`TOTAL (${monthExpenses.length} transactions):`, 134, y);
+            pdf.setTextColor(220, 38, 38);
+            pdf.text(pFmt(totalSpent), 196, y, { align: 'right' });
+
+            const pdfBlob = pdf.output('blob');
+            const safePeriod = periodLabel.replace(/\s+/g, '_');
+            await downloadFile(pdfBlob, `SpendWise_Statement_${safePeriod}.pdf`, 'application/pdf');
+            showToast(`${periodLabel} PDF downloaded!`, "success");
+            return;
+        } catch (pdfErr) {
+            console.warn("jsPDF generation notice, falling back to print:", pdfErr);
+        }
+    }
+
     const iframe = document.createElement('iframe');
     iframe.style.position = 'fixed';
     iframe.style.right = '0';
@@ -6257,16 +6413,32 @@ function handleImportJSON(event) {
     reader.readAsText(file);
 }
 
-function downloadFile(content, fileName, contentType) {
-    const blob = new Blob([content], { type: contentType });
+async function downloadFile(content, fileName, contentType) {
+    const blob = content instanceof Blob ? content : new Blob([content], { type: contentType });
+
+    // On mobile / installed PWAs, prefer native Web Share sheet when file sharing is supported
+    if (window.innerWidth < 992 && navigator.share && navigator.canShare) {
+        try {
+            const file = new File([blob], fileName, { type: contentType });
+            if (navigator.canShare({ files: [file] })) {
+                await navigator.share({ files: [file], title: fileName });
+                return;
+            }
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+        }
+    }
+
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = fileName;
+    a.rel = 'noopener';
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    // Delay revocation so mobile download managers finish reading the blob
+    setTimeout(() => URL.revokeObjectURL(url), 15000);
 }
 
 // ==========================================
@@ -6296,6 +6468,8 @@ function escapeHtml(text) {
 // ==========================================
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
+    initPrivacyMode();
+    initAppLock();
     initNetworkListeners();
     initMobilePullToRefresh();
     initSwipeToDeleteRows();
@@ -6517,4 +6691,386 @@ function initSwipeToDeleteRows() {
         isSwipingRow = false;
         currentDx = 0;
     }, { passive: true });
+}
+
+// ==========================================
+// 1-Tap Privacy Blur ("Hide Balances")
+// ==========================================
+const PRIVACY_MODE_KEY = 'spendwise_privacy_mode';
+
+function isPrivacyModeEnabled() {
+    return localStorage.getItem(PRIVACY_MODE_KEY) === '1';
+}
+
+function initPrivacyMode() {
+    applyPrivacyMode(isPrivacyModeEnabled());
+}
+
+function maskCurrencyTextNodes(rootEl) {
+    if (!rootEl) return;
+    const sym = getCurrencySymbol();
+    const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null);
+    let node;
+    while ((node = walker.nextNode())) {
+        if (!node.nodeValue) continue;
+        if (/[₹$€£]\s?[\d,]+(?:\.\d+)?/.test(node.nodeValue)) {
+            node.nodeValue = node.nodeValue.replace(/[₹$€£]\s?[\d,]+(?:\.\d+)?/g, `${sym}••••`);
+        }
+    }
+}
+
+function applyPrivacyMasking() {
+    const hidden = isPrivacyModeEnabled();
+    const sym = getCurrencySymbol();
+
+    // 1. Direct monetary text elements
+    const directSelectors = [
+        '.bento-kpi-value', '#nav-networth-val', '#drawer-networth-val',
+        '#rep-networth-display', '#rep-assets-display', '#rep-liabilities-display',
+        '#rep-total', '#rep-wanted', '#rep-unwanted', '#filter-total',
+        '#dash-cc-total-due', '#dash-sub-total', '#dash-goal-target',
+        '#dash-daily-pace', '#dash-projected-spend', '#dash-projected-savings',
+        '#dash-wishlist-saved', '#dash-runway-monthly-need',
+        '#calc-res-monthly', '#calc-res-yearly', '#calc-res-5yr', '#calc-res-10yr',
+        '.tx-amount', '.cc-due-amt', '.cat-budget-amt'
+    ];
+
+    document.querySelectorAll(directSelectors.join(',')).forEach(el => {
+        if (hidden) {
+            if (!el.dataset.realText) {
+                el.dataset.realText = el.textContent;
+            }
+            el.textContent = `${sym}••••`;
+            el.classList.add('privacy-masked');
+        } else if (el.dataset.realText !== undefined) {
+            el.textContent = el.dataset.realText;
+            delete el.dataset.realText;
+            el.classList.remove('privacy-masked');
+        }
+    });
+
+    // 2. Mixed text/card containers (mask only currency numbers, keep labels readable)
+    const mixedSelectors = [
+        '#stat-503020-needs', '#stat-503020-wants', '#stat-503020-savings',
+        '#dash-503020-advice', '#dash-goal-advice', '#dash-category-budgets',
+        '#dash-wishlist-container', '#dash-subscriptions-list', '#dash-credit-cards-list',
+        '#rep-top-categories', '#rep-savings-advice'
+    ];
+    if (hidden) {
+        document.querySelectorAll(mixedSelectors.join(',')).forEach(el => {
+            maskCurrencyTextNodes(el);
+        });
+    }
+
+    // 3. Profile, Income, Emergency Fund, Goal & Budget numeric inputs
+    const inputSelectors = [
+        '#settings-income', '#settings-emergency-fund', '#settings-goal-target',
+        '.budget-category-input'
+    ];
+    document.querySelectorAll(inputSelectors.join(',')).forEach(inp => {
+        if (hidden) {
+            if (!inp.dataset.origType) inp.dataset.origType = inp.type || 'number';
+            if (inp.value) {
+                inp.type = 'password';
+                inp.readOnly = true;
+            }
+        } else {
+            if (inp.dataset.origType) {
+                inp.type = inp.dataset.origType;
+                delete inp.dataset.origType;
+            }
+            inp.readOnly = false;
+        }
+    });
+}
+
+function applyPrivacyMode(enabled) {
+    const body = document.getElementById('app-body');
+    if (body) body.classList.toggle('privacy-mode', enabled);
+
+    document.querySelectorAll('.privacy-eye-icon').forEach(icon => {
+        icon.className = enabled ? 'bi bi-eye-slash-fill text-primary privacy-eye-icon' : 'bi bi-eye privacy-eye-icon';
+    });
+
+    const drawerBadge = document.getElementById('drawer-privacy-badge');
+    const drawerLabel = document.getElementById('drawer-privacy-label');
+    if (drawerBadge) drawerBadge.textContent = enabled ? 'Hidden' : 'Off';
+    if (drawerLabel) drawerLabel.textContent = enabled ? 'Show Balances' : 'Hide Balances';
+
+    if (enabled) {
+        applyPrivacyMasking();
+    } else {
+        // Restore cleanly by clearing cached masked text & re-rendering active views
+        document.querySelectorAll('[data-real-text]').forEach(el => {
+            el.textContent = el.dataset.realText;
+            delete el.dataset.realText;
+            el.classList.remove('privacy-masked');
+        });
+        applyPrivacyMasking();
+        renderDashboard();
+        renderExpensesTable();
+        renderReportsChart();
+        updateNetWorthDisplay();
+        updateUserUI();
+        updateBudgetsUI();
+    }
+}
+
+function togglePrivacyMode() {
+    const isNowHidden = !isPrivacyModeEnabled();
+    try { localStorage.setItem(PRIVACY_MODE_KEY, isNowHidden ? '1' : '0'); } catch (e) {}
+    applyPrivacyMode(isNowHidden);
+    triggerHaptic(10);
+}
+
+// ==========================================
+// Banking App Lock (4-Digit PIN & WebAuthn Biometrics)
+// ==========================================
+const APP_PIN_HASH_KEY = 'spendwise_pin_hash';
+const APP_BIO_CRED_KEY = 'spendwise_biometric_cred_id';
+let currentPinEntry = '';
+
+async function hashPinString(pin) {
+    const raw = `spendwise_salt_${pin}`;
+    if (window.crypto && window.crypto.subtle) {
+        const buf = new TextEncoder().encode(raw);
+        const digest = await window.crypto.subtle.digest('SHA-256', buf);
+        return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+    // Lightweight fallback if running over non-HTTPS LAN IP
+    let h = 0;
+    for (let i = 0; i < raw.length; i++) {
+        h = ((h << 5) - h) + raw.charCodeAt(i);
+        h |= 0;
+    }
+    return 'fb_' + h.toString(16);
+}
+
+function initAppLock() {
+    updateAppLockSettingsUI();
+    const hasPin = Boolean(localStorage.getItem(APP_PIN_HASH_KEY));
+    if (hasPin) {
+        lockAppNow(true);
+    }
+}
+
+function updateAppLockSettingsUI() {
+    const hasPin = Boolean(localStorage.getItem(APP_PIN_HASH_KEY));
+    const hasBio = Boolean(localStorage.getItem(APP_BIO_CRED_KEY));
+    const supportsBio = Boolean(window.PublicKeyCredential && navigator.credentials);
+
+    const statusBadge = document.getElementById('settings-pin-status');
+    const setupBtn = document.getElementById('btn-setup-pin');
+    const bioBtn = document.getElementById('btn-enable-biometric');
+    const lockNowBtn = document.getElementById('btn-lock-now');
+    const disableBtn = document.getElementById('btn-disable-pin');
+    const drawerLockBtn = document.getElementById('drawer-lock-app-btn');
+
+    if (statusBadge) {
+        if (hasPin) {
+            statusBadge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
+            statusBadge.textContent = hasBio ? 'PIN + Biometrics Active' : '4-Digit PIN Active';
+        } else {
+            statusBadge.className = 'badge bg-body-tertiary text-muted border small';
+            statusBadge.textContent = 'Off';
+        }
+    }
+    if (setupBtn) setupBtn.innerHTML = hasPin ? '<i class="bi bi-key me-1"></i>Change PIN' : '<i class="bi bi-key me-1"></i>Set 4-Digit PIN';
+    if (bioBtn) {
+        bioBtn.classList.toggle('d-none', !hasPin || !supportsBio);
+        bioBtn.innerHTML = hasBio ? '<i class="bi bi-fingerprint me-1"></i>Biometrics Enabled' : '<i class="bi bi-fingerprint me-1"></i>Enable Biometrics';
+    }
+    if (lockNowBtn) lockNowBtn.classList.toggle('d-none', !hasPin);
+    if (disableBtn) disableBtn.classList.toggle('d-none', !hasPin);
+    if (drawerLockBtn) drawerLockBtn.classList.toggle('d-none', !hasPin);
+}
+
+function lockAppNow(isInitialLaunch = false) {
+    if (!localStorage.getItem(APP_PIN_HASH_KEY)) return;
+    currentPinEntry = '';
+    updatePinDots();
+    const errEl = document.getElementById('lock-error-msg');
+    if (errEl) errEl.classList.add('d-none');
+
+    const bioBtn = document.getElementById('btn-lock-biometric');
+    const hasBio = Boolean(localStorage.getItem(APP_BIO_CRED_KEY));
+    if (bioBtn) bioBtn.style.visibility = hasBio ? 'visible' : 'hidden';
+
+    const overlay = document.getElementById('appLockOverlay');
+    if (overlay) overlay.classList.remove('d-none');
+
+    if (hasBio && !isInitialLaunch) {
+        setTimeout(() => unlockWithBiometrics(true), 200);
+    }
+}
+
+function unlockAppSuccess() {
+    currentPinEntry = '';
+    updatePinDots();
+    const overlay = document.getElementById('appLockOverlay');
+    if (overlay) overlay.classList.add('d-none');
+    triggerHaptic(15);
+}
+
+function updatePinDots() {
+    for (let i = 0; i < 4; i++) {
+        const dot = document.getElementById(`lock-dot-${i}`);
+        if (dot) dot.classList.toggle('filled', i < currentPinEntry.length);
+    }
+}
+
+async function pressPinDigit(digit) {
+    if (currentPinEntry.length >= 4) return;
+    triggerHaptic(8);
+    currentPinEntry += digit;
+    updatePinDots();
+
+    const errEl = document.getElementById('lock-error-msg');
+    if (errEl) errEl.classList.add('d-none');
+
+    if (currentPinEntry.length === 4) {
+        const storedHash = localStorage.getItem(APP_PIN_HASH_KEY);
+        const enteredHash = await hashPinString(currentPinEntry);
+        if (enteredHash === storedHash) {
+            unlockAppSuccess();
+        } else {
+            triggerHaptic(30);
+            if (errEl) errEl.classList.remove('d-none');
+            currentPinEntry = '';
+            setTimeout(updatePinDots, 180);
+        }
+    }
+}
+
+function backspacePinDigit() {
+    if (currentPinEntry.length === 0) return;
+    triggerHaptic(6);
+    currentPinEntry = currentPinEntry.slice(0, -1);
+    updatePinDots();
+}
+
+function openSetPinModal() {
+    const modalEl = document.getElementById('setPinModal');
+    if (!modalEl) return;
+    const p1 = document.getElementById('new-app-pin');
+    const p2 = document.getElementById('confirm-app-pin');
+    if (p1) p1.value = '';
+    if (p2) p2.value = '';
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        setTimeout(() => { if (p1) p1.focus(); }, 250);
+    }
+}
+
+async function handleSaveAppPin(e) {
+    e.preventDefault();
+    const p1 = (document.getElementById('new-app-pin')?.value || '').trim();
+    const p2 = (document.getElementById('confirm-app-pin')?.value || '').trim();
+    if (!/^\d{4}$/.test(p1)) {
+        showToast("PIN must be exactly 4 digits.", "warning");
+        return;
+    }
+    if (p1 !== p2) {
+        showToast("PINs do not match.", "danger");
+        return;
+    }
+    const hash = await hashPinString(p1);
+    localStorage.setItem(APP_PIN_HASH_KEY, hash);
+    updateAppLockSettingsUI();
+
+    const modalEl = document.getElementById('setPinModal');
+    if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+    }
+    showToast("4-Digit App PIN enabled!", "success");
+}
+
+function disableAppPin() {
+    if (!confirm("Disable 4-Digit App PIN and Biometric Lock?")) return;
+    localStorage.removeItem(APP_PIN_HASH_KEY);
+    localStorage.removeItem(APP_BIO_CRED_KEY);
+    updateAppLockSettingsUI();
+    showToast("App lock disabled.", "info");
+}
+
+function bufferToBase64(buf) {
+    return btoa(String.fromCharCode(...new Uint8Array(buf)));
+}
+
+function base64ToBuffer(b64) {
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    return bytes.buffer;
+}
+
+async function toggleBiometricLock() {
+    if (localStorage.getItem(APP_BIO_CRED_KEY)) {
+        localStorage.removeItem(APP_BIO_CRED_KEY);
+        updateAppLockSettingsUI();
+        showToast("Biometric unlock disabled.", "info");
+        return;
+    }
+
+    if (!window.PublicKeyCredential || !navigator.credentials) {
+        showToast("Biometrics require HTTPS or a supported mobile browser.", "warning");
+        return;
+    }
+
+    try {
+        const challenge = new Uint8Array(32);
+        window.crypto.getRandomValues(challenge);
+        const userId = new Uint8Array(16);
+        window.crypto.getRandomValues(userId);
+
+        const cred = await navigator.credentials.create({
+            publicKey: {
+                challenge,
+                rp: { name: "SpendWise Finance" },
+                user: {
+                    id: userId,
+                    name: state.profile.email || state.profile.username || "spendwise-user",
+                    displayName: state.profile.username || "SpendWise User"
+                },
+                pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+                authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required" },
+                timeout: 60000
+            }
+        });
+
+        if (cred && cred.rawId) {
+            localStorage.setItem(APP_BIO_CRED_KEY, bufferToBase64(cred.rawId));
+            updateAppLockSettingsUI();
+            showToast("Biometric unlock enabled!", "success");
+        }
+    } catch (err) {
+        console.warn("Biometric setup error:", err);
+        showToast(`Biometric setup notice: ${err.message}`, "warning");
+    }
+}
+
+async function unlockWithBiometrics(silent = false) {
+    const credB64 = localStorage.getItem(APP_BIO_CRED_KEY);
+    if (!credB64 || !navigator.credentials) return;
+
+    try {
+        const challenge = new Uint8Array(32);
+        window.crypto.getRandomValues(challenge);
+        const assertion = await navigator.credentials.get({
+            publicKey: {
+                challenge,
+                allowCredentials: [{ id: base64ToBuffer(credB64), type: "public-key" }],
+                userVerification: "required",
+                timeout: 60000
+            }
+        });
+        if (assertion) {
+            unlockAppSuccess();
+        }
+    } catch (err) {
+        if (!silent) {
+            showToast("Biometric verification cancelled. Use your 4-digit PIN.", "info");
+        }
+    }
 }

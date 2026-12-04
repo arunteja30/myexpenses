@@ -1679,31 +1679,10 @@ html, body {
 }
 
 /* ==========================================
-   1-Tap Privacy Blur ("Hide Balances")
+   1-Tap Privacy Mode ("Hide Balances" -> ₹••••)
    ========================================== */
-body.privacy-mode .bento-kpi-value,
-body.privacy-mode #nav-networth-val,
-body.privacy-mode #drawer-networth-val,
-body.privacy-mode #rep-networth-display,
-body.privacy-mode #rep-assets-display,
-body.privacy-mode #rep-liabilities-display,
-body.privacy-mode #rep-total,
-body.privacy-mode #rep-wanted,
-body.privacy-mode #rep-unwanted,
-body.privacy-mode #filter-total,
-body.privacy-mode #dash-cc-total-due,
-body.privacy-mode #dash-sub-total,
-body.privacy-mode #dash-goal-target,
-body.privacy-mode #dash-daily-pace,
-body.privacy-mode #dash-projected-spend,
-body.privacy-mode #dash-projected-savings,
-body.privacy-mode .tx-amount,
-body.privacy-mode .cc-due-amt,
-body.privacy-mode .cat-budget-amt {
-    filter: blur(7px);
-    user-select: none;
-    -webkit-user-select: none;
-    transition: filter 0.2s ease;
+body.privacy-mode .privacy-masked {
+    letter-spacing: 0.04em;
 }
 
 /* ==========================================
