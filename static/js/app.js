@@ -1457,9 +1457,61 @@ function changeDashboardMonth(delta) {
     renderDashboard();
 }
 
+function selectDashboardMonth(month, year) {
+    state.selectedMonth = { month: Number(month), year: Number(year) };
+    triggerHaptic(8);
+    renderDashboard();
+}
+
+function handleDashboardMonthPicker(val) {
+    if (!val || !val.includes('-')) return;
+    const [yStr, mStr] = val.split('-');
+    const year = parseInt(yStr, 10);
+    const month = parseInt(mStr, 10) - 1;
+    if (!isNaN(year) && !isNaN(month)) {
+        selectDashboardMonth(month, year);
+    }
+}
+
+function renderDashboardMonthStrip(selectedMonth, selectedYear) {
+    const strip = document.getElementById('dash-month-strip');
+    if (!strip) return;
+
+    const now = new Date();
+    const shortMonths = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const chips = [];
+
+    // Last 5 months + current month (oldest -> newest so current is at right or newest first? Chronological left-to-right feels natural, or current first!)
+    // Putting current month first (leftmost) makes 1-tap access effortless on mobile without scrolling!
+    for (let i = 0; i < 6; i++) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        chips.push({ month: d.getMonth(), year: d.getFullYear() });
+    }
+
+    // If user picked an older month via the calendar picker, include it at the front
+    if (!chips.some(c => c.month === selectedMonth && c.year === selectedYear)) {
+        chips.unshift({ month: selectedMonth, year: selectedYear });
+    }
+
+    strip.innerHTML = chips.map(c => {
+        const isActive = (c.month === selectedMonth && c.year === selectedYear);
+        const yearSuffix = c.year !== now.getFullYear() ? ` '${String(c.year).slice(-2)}` : '';
+        const label = `${shortMonths[c.month]}${yearSuffix}`;
+        return `
+            <button type="button"
+                class="btn btn-sm rounded-pill px-3 text-nowrap fw-semibold flex-shrink-0 ${isActive ? 'btn-primary shadow-xs' : 'btn-outline-secondary bg-body-tertiary'}"
+                style="font-size: 0.76rem;"
+                onclick="selectDashboardMonth(${c.month}, ${c.year})">
+                ${label}
+            </button>
+        `;
+    }).join('');
+}
+
 function resetDashboardMonth() {
     const now = new Date();
     state.selectedMonth = { month: now.getMonth(), year: now.getFullYear() };
+    triggerHaptic(8);
     renderDashboard();
 }
 
@@ -1473,8 +1525,11 @@ function renderDashboard() {
     const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     const monthBadge = document.getElementById('dash-current-month');
     if (monthBadge) monthBadge.textContent = `${monthNames[currentMonth]} ${currentYear}`;
+    const pickerEl = document.getElementById('dash-month-picker');
+    if (pickerEl) pickerEl.value = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
     const todayBtn = document.getElementById('btn-dash-today');
     if (todayBtn) todayBtn.classList.toggle('d-none', isCurrentCalendarMonth);
+    renderDashboardMonthStrip(currentMonth, currentYear);
 
     let monthlyExpenses = 0;
     let monthlyNeeds = 0;

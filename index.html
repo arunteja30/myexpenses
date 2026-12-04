@@ -43,7 +43,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=51" rel="stylesheet">
+    <link href="static/css/style.css?v=55" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -497,23 +497,29 @@
             <section id="view-dashboard" class="app-view d-none">
                 <div class="p-2 p-sm-3 p-lg-4">
 
-                    <!-- Greeting Header & Month Switcher -->
-                    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
-                        <div>
-                            <h4 class="fw-bold mb-0"><span id="dash-greeting-title">Good Morning</span>, <span id="dash-user-name">User</span>!</h4>
-                            <div class="text-muted small">Here's your spending summary &amp; cashflow overview.</div>
+                    <!-- Greeting Header & Modern Month Selector -->
+                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                        <div class="min-w-0">
+                            <h4 class="fw-bold mb-0 text-truncate"><span id="dash-greeting-title">Good Morning</span>, <span id="dash-user-name">User</span>!</h4>
+                            <div class="text-muted small d-none d-sm-block">Here's your spending summary &amp; cashflow overview.</div>
                         </div>
-                        <div class="d-flex align-items-center gap-1 bg-body-tertiary border rounded-pill px-2 py-1 shadow-xs">
-                            <button type="button" class="btn btn-sm p-0 px-1 text-muted" onclick="changeDashboardMonth(-1)" title="Previous Month">
-                                <i class="bi bi-chevron-left"></i>
-                            </button>
-                            <span id="dash-current-month" class="small fw-semibold px-1 text-nowrap">this month</span>
-                            <button type="button" class="btn btn-sm p-0 px-1 text-muted" onclick="changeDashboardMonth(1)" title="Next Month">
-                                <i class="bi bi-chevron-right"></i>
-                            </button>
-                            <button type="button" id="btn-dash-today" class="btn btn-sm btn-primary py-0 px-2 rounded-pill d-none" style="font-size: 0.68rem;" onclick="resetDashboardMonth()">
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            <label class="btn btn-sm rounded-pill bg-body-tertiary border px-3 py-1 d-inline-flex align-items-center gap-2 mb-0 position-relative shadow-xs fw-semibold" style="cursor: pointer;" title="Pick any month &amp; year">
+                                <i class="bi bi-calendar3 text-primary"></i>
+                                <span id="dash-current-month" class="small text-nowrap">this month</span>
+                                <input type="month" id="dash-month-picker" onchange="handleDashboardMonthPicker(this.value)"
+                                    style="position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer;">
+                            </label>
+                            <button type="button" id="btn-dash-today" class="btn btn-sm btn-primary py-1 px-2 rounded-pill d-none" style="font-size: 0.7rem;" onclick="resetDashboardMonth()">
                                 Today
                             </button>
+                        </div>
+                    </div>
+
+                    <!-- Scrollable Quick Month Chips -->
+                    <div class="nav-scroller mb-3 w-100 text-start">
+                        <div id="dash-month-strip" class="d-flex flex-nowrap justify-content-start gap-2 py-1" style="width: max-content; min-width: 100%;">
+                            <!-- Populated dynamically -->
                         </div>
                     </div>
 
@@ -550,7 +556,7 @@
                         </div>
                     </div>
 
-                    <!-- Bento Grid Dashboard -->
+                    <!-- Bento Grid Dashboard: KPIs + Quick Actions -->
                     <div class="bento-grid mb-3">
                         <!-- Bento Row 1: 4 Minimalist KPI Tiles -->
                         <div class="bento-span-3">
@@ -614,83 +620,84 @@
                             </div>
                         </div>
 
-                        <!-- Bento Row 2: Charts (7 cols + 5 cols) -->
-                        <div class="bento-span-7 bento-mobile-bottom">
-                            <div class="bento-card h-100">
-                                <div class="bento-card-header">
-                                    <div>
-                                        <h6 class="mb-0 fw-bold">Spending Trend</h6>
-                                        <small class="text-muted" style="font-size: 0.74rem;">Daily expense trajectory this month</small>
-                                    </div>
-                                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1" style="font-size: 0.7rem;">
-                                        <i class="bi bi-activity me-1"></i>Daily Spend
-                                    </span>
-                                </div>
-                                <div class="chart-container flex-grow-1" style="height: 230px;">
-                                    <canvas id="dash-trend-canvas"></canvas>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="bento-span-5 bento-mobile-bottom">
-                            <div class="bento-card h-100">
-                                <div class="bento-card-header">
-                                    <div>
-                                        <h6 class="mb-0 fw-bold">Category Breakdown</h6>
-                                        <small class="text-muted" style="font-size: 0.74rem;">Share of monthly spending</small>
-                                    </div>
-                                </div>
-                                <div class="chart-container flex-grow-1 d-flex align-items-center justify-content-center" style="height: 230px;">
-                                    <canvas id="dash-cat-canvas"></canvas>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Bento Row 3: Quick Actions (12 cols) -->
-                        <div class="bento-span-12 bento-mobile-top-action">
+                        <!-- Bento Row 2: Modern Quick Actions & 1-Tap Presets -->
+                        <div class="bento-span-12">
                             <div class="bento-card">
-                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
-                                    <span class="bento-micro-label"><i class="bi bi-lightning-charge-fill text-warning me-1"></i>Quick Actions &amp; 1-Tap Log</span>
-                                    <div class="d-flex gap-1 flex-wrap">
-                                        <button class="btn btn-primary btn-sm rounded-pill py-1 px-3 fw-semibold" onclick="navigate('add-expense')">
-                                            <i class="bi bi-plus-lg me-1"></i>Expense
+                                <!-- 4-Column Native Fintech Action Tiles -->
+                                <div class="row g-2 mb-3 text-center">
+                                    <div class="col-3">
+                                        <button type="button" class="quick-action-tile w-100" onclick="navigate('add-expense')">
+                                            <div class="quick-action-icon bg-primary text-white shadow-xs">
+                                                <i class="bi bi-plus-lg"></i>
+                                            </div>
+                                            <span class="quick-action-label">Expense</span>
                                         </button>
-                                        <button class="btn btn-outline-secondary btn-sm rounded-pill py-1 px-2" onclick="showAddWishlistModal()">
-                                            <i class="bi bi-hourglass-split me-1"></i>Pause Buy
+                                    </div>
+                                    <div class="col-3">
+                                        <button type="button" class="quick-action-tile w-100" onclick="navigate('add-expense'); setTimeout(() => openReceiptCameraModal(), 150);">
+                                            <div class="quick-action-icon bg-success-subtle text-success">
+                                                <i class="bi bi-upc-scan"></i>
+                                            </div>
+                                            <span class="quick-action-label">Scan Bill</span>
                                         </button>
-                                        <button class="btn btn-outline-secondary btn-sm rounded-pill py-1 px-2" onclick="showNetWorthModal()">
-                                            <i class="bi bi-safe me-1"></i>Net Worth
+                                    </div>
+                                    <div class="col-3">
+                                        <button type="button" class="quick-action-tile w-100" onclick="showAddWishlistModal()">
+                                            <div class="quick-action-icon bg-warning-subtle text-warning">
+                                                <i class="bi bi-hourglass-split"></i>
+                                            </div>
+                                            <span class="quick-action-label">Pause Buy</span>
+                                        </button>
+                                    </div>
+                                    <div class="col-3">
+                                        <button type="button" class="quick-action-tile w-100" onclick="showNetWorthModal()">
+                                            <div class="quick-action-icon bg-info-subtle text-info">
+                                                <i class="bi bi-safe"></i>
+                                            </div>
+                                            <span class="quick-action-label">Net Worth</span>
                                         </button>
                                     </div>
                                 </div>
-                                <div class="chips-scroll-container d-flex flex-nowrap gap-2 py-1">
-                                    <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                        onclick="quickAddExpense(500, 'Food', 'wanted', 'Veggies & Groceries')">
-                                        🥦 +₹500 Veggies
+
+                                <!-- 1-Tap Log Horizontal Mini-Cards -->
+                                <div class="d-flex justify-content-between align-items-center mb-2">
+                                    <span class="bento-micro-label mb-0"><i class="bi bi-lightning-charge-fill text-warning me-1"></i>1-Tap Quick Log</span>
+                                </div>
+                                <div class="chips-scroll-container d-flex flex-nowrap justify-content-start gap-2 pb-1">
+                                    <button type="button" class="quick-preset-tile flex-shrink-0" onclick="quickAddExpense(500, 'Food', 'wanted', 'Veggies & Groceries')">
+                                        <span class="quick-preset-emoji">🥦</span>
+                                        <span class="quick-preset-name">Veggies</span>
+                                        <span class="quick-preset-amt"><span class="currency-sym">₹</span>500</span>
                                     </button>
-                                    <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                        onclick="quickAddExpense(299, 'Bills', 'wanted', 'Mobile Recharge')">
-                                        📱 +₹299 Recharge
+                                    <button type="button" class="quick-preset-tile flex-shrink-0" onclick="quickAddExpense(299, 'Bills', 'wanted', 'Mobile Recharge')">
+                                        <span class="quick-preset-emoji">📱</span>
+                                        <span class="quick-preset-name">Recharge</span>
+                                        <span class="quick-preset-amt"><span class="currency-sym">₹</span>299</span>
                                     </button>
-                                    <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                        onclick="quickAddExpense(2000, 'Debt', 'wanted', 'Credit Card Bill')">
-                                        💳 +₹2000 CC Bill
+                                    <button type="button" class="quick-preset-tile flex-shrink-0" onclick="quickAddExpense(2000, 'Debt', 'wanted', 'Credit Card Bill')">
+                                        <span class="quick-preset-emoji">💳</span>
+                                        <span class="quick-preset-name">CC Bill</span>
+                                        <span class="quick-preset-amt"><span class="currency-sym">₹</span>2,000</span>
                                     </button>
-                                    <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                        onclick="quickAddExpense(5000, 'Investments', 'wanted', 'Gold / Silver / Savings')">
-                                        🪙 +₹5000 Gold/SIP
+                                    <button type="button" class="quick-preset-tile flex-shrink-0" onclick="quickAddExpense(5000, 'Investments', 'wanted', 'Gold / Silver / Savings')">
+                                        <span class="quick-preset-emoji">🪙</span>
+                                        <span class="quick-preset-name">Gold/SIP</span>
+                                        <span class="quick-preset-amt"><span class="currency-sym">₹</span>5,000</span>
                                     </button>
-                                    <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                        onclick="quickAddExpense(500, 'Gifts', 'unwanted', 'Gift / Celebration')">
-                                        🎁 +₹500 Gift
+                                    <button type="button" class="quick-preset-tile flex-shrink-0" onclick="quickAddExpense(150, 'Transportation', 'wanted', 'Auto/Cab')">
+                                        <span class="quick-preset-emoji">🚗</span>
+                                        <span class="quick-preset-name">Cab</span>
+                                        <span class="quick-preset-amt"><span class="currency-sym">₹</span>150</span>
                                     </button>
-                                    <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                        onclick="quickAddExpense(150, 'Transportation', 'wanted', 'Auto/Cab')">
-                                        🚗 +₹150 Cab
+                                    <button type="button" class="quick-preset-tile flex-shrink-0" onclick="quickAddExpense(50, 'Food', 'wanted', 'Chai & Snacks')">
+                                        <span class="quick-preset-emoji">☕</span>
+                                        <span class="quick-preset-name">Tea</span>
+                                        <span class="quick-preset-amt"><span class="currency-sym">₹</span>50</span>
                                     </button>
-                                    <button class="btn btn-outline-secondary btn-sm rounded-pill text-nowrap py-1 px-3"
-                                        onclick="quickAddExpense(50, 'Food', 'wanted', 'Chai & Snacks')">
-                                        ☕ +₹50 Tea
+                                    <button type="button" class="quick-preset-tile flex-shrink-0" onclick="quickAddExpense(500, 'Gifts', 'unwanted', 'Gift / Celebration')">
+                                        <span class="quick-preset-emoji">🎁</span>
+                                        <span class="quick-preset-name">Gift</span>
+                                        <span class="quick-preset-amt"><span class="currency-sym">₹</span>500</span>
                                     </button>
                                 </div>
                             </div>
@@ -1042,6 +1049,40 @@
                                     </div>
                                     <div id="dash-subscriptions-list" class="row g-2"></div>
                                 </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Charts Section (7 cols + 5 cols) -->
+                    <div class="bento-grid mb-3">
+                        <div class="bento-span-7">
+                            <div class="bento-card h-100">
+                                <div class="bento-card-header">
+                                    <div>
+                                        <h6 class="mb-0 fw-bold">Spending Trend</h6>
+                                        <small class="text-muted" style="font-size: 0.74rem;">Daily expense trajectory this month</small>
+                                    </div>
+                                    <span class="badge bg-success-subtle text-success border border-success-subtle rounded-pill px-2 py-1" style="font-size: 0.7rem;">
+                                        <i class="bi bi-activity me-1"></i>Daily Spend
+                                    </span>
+                                </div>
+                                <div class="chart-container flex-grow-1" style="height: 230px;">
+                                    <canvas id="dash-trend-canvas"></canvas>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="bento-span-5">
+                            <div class="bento-card h-100">
+                                <div class="bento-card-header">
+                                    <div>
+                                        <h6 class="mb-0 fw-bold">Category Breakdown</h6>
+                                        <small class="text-muted" style="font-size: 0.74rem;">Share of monthly spending</small>
+                                    </div>
+                                </div>
+                                <div class="chart-container flex-grow-1 d-flex align-items-center justify-content-center" style="height: 230px;">
+                                    <canvas id="dash-cat-canvas"></canvas>
                                 </div>
                             </div>
                         </div>
@@ -2525,7 +2566,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script src="static/js/app.js?v=51"></script>
+    <script src="static/js/app.js?v=55"></script>
 </body>
 
 </html>

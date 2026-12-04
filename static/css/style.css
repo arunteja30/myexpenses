@@ -1242,12 +1242,6 @@ body {
         max-width: 100% !important;
         transform: none !important;
     }
-    .bento-mobile-top-action {
-        order: 2;
-    }
-    .bento-mobile-bottom {
-        order: 3;
-    }
 }
 
 /* Emerald Hero Overrides */
@@ -1611,5 +1605,78 @@ html, body {
         transform: translateY(0);
     }
 }
+
+/* Modern Quick Action Tiles & 1-Tap Preset Mini-Cards */
+.quick-action-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 4px;
+    border: 1px solid transparent;
+    border-radius: 16px;
+    background: transparent;
+    transition: transform 0.14s ease, background-color 0.15s ease;
+}
+.quick-action-tile:hover {
+    background: rgba(16, 185, 129, 0.06);
+}
+.quick-action-tile:active {
+    transform: scale(0.94);
+}
+.quick-action-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+}
+.quick-action-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--bs-body-color);
+    white-space: nowrap;
+}
+
+.quick-preset-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    width: 84px;
+    padding: 10px 6px;
+    border-radius: 16px;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: var(--bs-tertiary-bg);
+    transition: transform 0.14s ease, border-color 0.15s ease;
+}
+[data-bs-theme="dark"] .quick-preset-tile {
+    border-color: rgba(255, 255, 255, 0.08);
+}
+.quick-preset-tile:active {
+    transform: scale(0.94);
+    border-color: #10b981;
+}
+.quick-preset-emoji {
+    font-size: 1.25rem;
+    line-height: 1.1;
+    margin-bottom: 4px;
+}
+.quick-preset-name {
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+    white-space: nowrap;
+}
+.quick-preset-amt {
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--bs-body-color);
+    margin-top: 1px;
+}
+
 
 
