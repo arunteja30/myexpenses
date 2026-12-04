@@ -100,10 +100,7 @@ if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
         navigator.serviceWorker.register('sw.js')
             .then(reg => console.log('✅ ServiceWorker registered at root scope'))
-            .catch(err => {
-                navigator.serviceWorker.register('static/sw.js')
-                    .catch(e => console.warn('ServiceWorker registration notice:', e));
-            });
+            .catch(err => console.warn('ServiceWorker registration notice:', err));
     });
 }
 
@@ -304,7 +301,7 @@ function setupFamilyListeners(familyId) {
         if (!val) return;
         const expObj = val.expenses || {};
         const expList = Object.keys(expObj).map(id => ({ id, ...expObj[id] }));
-        expList.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+        expList.sort((a, b) => parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt));
 
         state.family = {
             id: familyId,
@@ -409,33 +406,15 @@ function selectAllSplitMembers(checked = true) {
     updateFamilySplitPreview();
 }
 
-function renderFamilySplitSummary() {
-    const card = document.getElementById('family-split-card');
-    const container = document.getElementById('family-split-summary');
-    if (!card || !container) return;
-
-    if (!isFamilyMode()) {
-        card.classList.add('d-none');
-        return;
-    }
-    card.classList.remove('d-none');
-
-    const membersObj = state.family?.members || {};
-    const memberUids = Object.keys(membersObj);
-    if (memberUids.length < 2) {
-        container.innerHTML = `<div class="text-muted">Invite at least 1 more family member to calculate automatic bill splits.</div>`;
-        return;
-    }
-
-    const sym = getCurrencySymbol();
-    const loc = getCurrencyLocale();
+function computeFamilySettlements(expenses, memberUids) {
     const net = {};
-    memberUids.forEach(uid => { net[uid] = 0; });
+    (memberUids || []).forEach(uid => { net[uid] = 0; });
 
-    (state.family.expenses || []).forEach(exp => {
+    (expenses || []).forEach(exp => {
         const amt = Number(exp.amount) || 0;
         if (amt <= 0) return;
         const payer = exp.paidByUid || exp.addedByUid || memberUids[0];
+        if (!payer) return;
         if (net[payer] === undefined) net[payer] = 0;
 
         let splitList = Array.isArray(exp.splitWithUids) && exp.splitWithUids.length > 0
@@ -473,6 +452,31 @@ function renderFamilySplitSummary() {
         if (creditors[j].amt < 0.5) j++;
     }
 
+    return { net, settlements };
+}
+
+function renderFamilySplitSummary() {
+    const card = document.getElementById('family-split-card');
+    const container = document.getElementById('family-split-summary');
+    if (!card || !container) return;
+
+    if (!isFamilyMode()) {
+        card.classList.add('d-none');
+        return;
+    }
+    card.classList.remove('d-none');
+
+    const membersObj = state.family?.members || {};
+    const memberUids = Object.keys(membersObj);
+    if (memberUids.length < 2) {
+        container.innerHTML = `<div class="text-muted">Invite at least 1 more family member to calculate automatic bill splits.</div>`;
+        return;
+    }
+
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+    const { net, settlements } = computeFamilySettlements(state.family.expenses || [], memberUids);
+
     const myUid = state.user?.uid;
     const myNet = myUid && net[myUid] !== undefined ? net[myUid] : 0;
     let mySummaryHtml = '';
@@ -503,7 +507,7 @@ function renderFamilySplitSummary() {
                 <strong class="ms-1">${sym}${s.amount.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong>
             </div>
             <button type="button" class="btn btn-sm btn-outline-success rounded-pill py-0 px-2" style="font-size: 0.72rem;"
-                onclick="recordFamilySettlement('${escapeHtml(s.from)}', '${escapeHtml(s.to)}', ${s.amount})">
+                data-settle-from="${escapeHtml(s.from)}" data-settle-to="${escapeHtml(s.to)}" data-settle-amount="${s.amount}">
                 Settle Up
             </button>
         </div>
@@ -707,6 +711,7 @@ async function handleJoinFamily(e) {
             name: state.profile.username || state.user.displayName || 'Member',
             email: state.user.email || '',
             role: 'member',
+            inviteCode: code,
             joinedAt: new Date().toISOString()
         };
         await db.ref(`families/${inv.familyId}/members/${uid}`).set(memberObj);
@@ -801,7 +806,7 @@ async function saveExpenseRecord(expenseData, editId = null) {
         targetList.unshift(fullExpense);
     }
 
-    targetList.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+    targetList.sort((a, b) => parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt));
 
     if (familyMode) {
         persistLocalData(STORAGE_KEYS.FAMILY, state.family);
@@ -875,9 +880,17 @@ async function deleteExpenseRecord(id) {
     }
 }
 
+function parseLocalDate(dateStr) {
+    if (!dateStr) return new Date(NaN);
+    if (dateStr instanceof Date) return dateStr;
+    const m = String(dateStr).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return new Date(dateStr);
+}
+
 function getMonthlyLoggedIncome(month, year) {
     return (state.incomes || []).reduce((sum, inc) => {
-        const d = new Date(inc.date);
+        const d = parseLocalDate(inc.date);
         if (!isNaN(d.getTime()) && d.getMonth() === month && d.getFullYear() === year) {
             return sum + (Number(inc.amount) || 0);
         }
@@ -917,7 +930,7 @@ async function saveIncomeRecord(incomeData, editId = null) {
         state.incomes.unshift(fullIncome);
     }
 
-    state.incomes.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+    state.incomes.sort((a, b) => parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt));
     persistLocalData(STORAGE_KEYS.INCOMES, state.incomes);
 
     if (state.activeView === 'dashboard') renderDashboard();
@@ -1740,7 +1753,6 @@ async function handleCreateCustomCategory(e) {
     renderCategoryLimitsInputs();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
-    renderFamilySplitSummary();
     updateBudgetsUI();
     if (state.activeView === 'dashboard') renderDashboard();
 
@@ -1792,7 +1804,6 @@ async function handleDeleteCustomCategory(id) {
     renderCategoryLimitsInputs();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
-    renderFamilySplitSummary();
     updateBudgetsUI();
     if (state.activeView === 'dashboard') renderDashboard();
 
@@ -1967,7 +1978,6 @@ function clearSessionDataOnLogout(prevUid) {
     renderCategoryDropdowns();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
-    renderFamilySplitSummary();
     updateNetWorthDisplay();
     renderDashboard();
     renderExpensesTable();
@@ -2045,7 +2055,6 @@ function setupUserDataListeners(uid) {
             persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
             renderCreditCardsDropdown();
             renderCreditCardsSummary();
-    renderFamilySplitSummary();
         }
     });
 
@@ -2055,7 +2064,7 @@ function setupUserDataListeners(uid) {
         if (val) {
             Object.keys(val).forEach(id => list.push({ id, ...val[id] }));
         }
-        list.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+        list.sort((a, b) => parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt));
         state.incomes = list;
         persistLocalData(STORAGE_KEYS.INCOMES, state.incomes);
         if (state.activeView === 'dashboard') renderDashboard();
@@ -2115,7 +2124,7 @@ function setupUserDataListeners(uid) {
         }
     });
 
-    db.ref(`users/${uid}/expenses`).on('value', snapshot => {
+    db.ref(`users/${uid}/expenses`).orderByChild('date').limitToLast(500).on('value', snapshot => {
         const val = snapshot.val();
         const list = [];
         if (val) {
@@ -2128,7 +2137,7 @@ function setupUserDataListeners(uid) {
             if (!list.some(e => e.id === item.id)) list.unshift(item);
         });
 
-        list.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+        list.sort((a, b) => parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt));
         state.expenses = list;
         persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
 
@@ -2330,7 +2339,7 @@ function renderDashboard() {
     const categoryMonthTotals = {};
 
     getActiveExpenses().forEach(exp => {
-        const d = new Date(exp.date);
+        const d = parseLocalDate(exp.date);
         if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
             const amt = Number(exp.amount) || 0;
             monthlyExpenses += amt;
@@ -2573,7 +2582,7 @@ function renderDashboardCharts(categoryMonthTotals) {
         const dailyTotals = new Array(daysInMonth).fill(0);
 
         (state.expenses || []).forEach(exp => {
-            const d = new Date(exp.date);
+            const d = parseLocalDate(exp.date);
             if (d.getFullYear() === targetYear && d.getMonth() === targetMonth) {
                 const dayIdx = d.getDate() - 1;
                 if (dayIdx >= 0 && dayIdx < daysInMonth) {
@@ -2957,7 +2966,7 @@ function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthl
         const currentYear = now.getFullYear();
 
         state.expenses.forEach(exp => {
-            const d = new Date(exp.date);
+            const d = parseLocalDate(exp.date);
             if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
                 const day = d.getDay();
                 const amt = Number(exp.amount) || 0;
@@ -3218,7 +3227,6 @@ function adjustCreditCardBalance(cardId, delta) {
     updateNetWorthDisplay();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
-    renderFamilySplitSummary();
 
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
         try {
@@ -3345,10 +3353,10 @@ function renderCreditCardsSummary() {
                     </div>
                     <div class="d-flex align-items-center gap-1 flex-shrink-0">
                         <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 rounded-pill" style="font-size: 0.72rem;"
-                            onclick="openPayCardBillModal('${escapeHtml(c.id)}')" ${due <= 0 ? 'disabled' : ''}>
+                            data-card-action="pay" data-id="${escapeHtml(c.id)}" ${due <= 0 ? 'disabled' : ''}>
                             Pay Bill
                         </button>
-                        <button type="button" class="btn btn-sm btn-link text-danger p-0 px-1" onclick="deleteCreditCard('${escapeHtml(c.id)}')" title="Remove card">
+                        <button type="button" class="btn btn-sm btn-link text-danger p-0 px-1" data-card-action="delete" data-id="${escapeHtml(c.id)}" title="Remove card">
                             <i class="bi bi-trash" style="font-size: 0.8rem;"></i>
                         </button>
                     </div>
@@ -3409,7 +3417,7 @@ function renderCardsView() {
                         <i class="bi bi-bell-fill me-1"></i>
                         <strong>${escapeHtml(card.name)}</strong> bill of <strong>${sym}${balance.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong> is <strong>${dueInfo.label}</strong> (${dueInfo.dueDay}th of month).
                     </div>
-                    <button type="button" class="btn btn-sm btn-dark rounded-pill px-3 flex-shrink-0" onclick="openPayCardBillModal('${escapeHtml(card.id)}')">
+                    <button type="button" class="btn btn-sm btn-dark rounded-pill px-3 flex-shrink-0" data-card-action="pay" data-id="${escapeHtml(card.id)}">
                         Pay Now
                     </button>
                 </div>
@@ -3459,10 +3467,10 @@ function renderCardsView() {
                                 </div>
                             </div>
                             <div class="d-flex align-items-center gap-1 flex-shrink-0">
-                                <button type="button" class="btn btn-sm btn-outline-secondary rounded-circle p-1 px-2" onclick="openEditCreditCardModal('${escapeHtml(c.id)}')" title="Edit card">
+                                <button type="button" class="btn btn-sm btn-outline-secondary rounded-circle p-1 px-2" data-card-action="edit" data-id="${escapeHtml(c.id)}" title="Edit card">
                                     <i class="bi bi-pencil" style="font-size: 0.75rem;"></i>
                                 </button>
-                                <button type="button" class="btn btn-sm btn-outline-danger rounded-circle p-1 px-2" onclick="deleteCreditCard('${escapeHtml(c.id)}')" title="Remove card">
+                                <button type="button" class="btn btn-sm btn-outline-danger rounded-circle p-1 px-2" data-card-action="delete" data-id="${escapeHtml(c.id)}" title="Remove card">
                                     <i class="bi bi-trash" style="font-size: 0.75rem;"></i>
                                 </button>
                             </div>
@@ -3490,7 +3498,7 @@ function renderCardsView() {
 
                     <div class="mt-3 pt-2 border-top d-grid">
                         <button type="button" class="btn btn-sm btn-success rounded-pill fw-semibold"
-                            onclick="openPayCardBillModal('${escapeHtml(c.id)}')" ${due <= 0 ? 'disabled' : ''}>
+                            data-card-action="pay" data-id="${escapeHtml(c.id)}" ${due <= 0 ? 'disabled' : ''}>
                             <i class="bi bi-check2-circle me-1"></i>Pay Card Bill
                         </button>
                     </div>
@@ -3596,7 +3604,6 @@ async function handleSaveCreditCard(e) {
 
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
-    renderFamilySplitSummary();
     updateNetWorthDisplay();
 
     const cardSel = document.getElementById('expense-card-id');
@@ -3630,7 +3637,6 @@ async function deleteCreditCard(id) {
 
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
-    renderFamilySplitSummary();
     updateNetWorthDisplay();
     showToast("Credit card removed.", "info");
 
@@ -3681,7 +3687,6 @@ async function handlePayCardBill(e) {
 
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
-    renderFamilySplitSummary();
     updateNetWorthDisplay();
     if (state.activeView === 'dashboard') renderDashboard();
 
@@ -3830,7 +3835,7 @@ function renderCategoryBudgets(currentMonthTotals = null) {
     const nowBud = new Date();
     const selBud = state.selectedMonth || { month: nowBud.getMonth(), year: nowBud.getFullYear() };
     getActiveExpenses().forEach(exp => {
-        const d = new Date(exp.date);
+        const d = parseLocalDate(exp.date);
         if (d.getMonth() === selBud.month && d.getFullYear() === selBud.year) {
             if (!currentMonthTotals) {
                 if (!totals) totals = {};
@@ -3969,7 +3974,7 @@ function renderSubscriptions() {
         const dueDay = Number(sub.due_day) || 1;
         const daysLeft = dueDay >= todayDate ? dueDay - todayDate : (30 - todayDate + dueDay);
         const isPaidThisMonth = (state.expenses || []).some(exp => {
-            const d = new Date(exp.date);
+            const d = parseLocalDate(exp.date);
             return d.getMonth() === curMonth &&
                 d.getFullYear() === curYear &&
                 (exp.description || '').toLowerCase().includes((sub.name || '').toLowerCase());
@@ -4270,7 +4275,7 @@ function buildFinancialContextPayload() {
     const merchantMap = {};
 
     (state.expenses || []).forEach(exp => {
-        const d = new Date(exp.date);
+        const d = parseLocalDate(exp.date);
         if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
             const amt = Number(exp.amount) || 0;
             monthlyExpenses += amt;
@@ -6033,7 +6038,7 @@ function renderExpensesTable() {
             category: i.source || 'Income',
             expense_type: 'income'
         }))
-    ].sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+    ].sort((a, b) => parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt));
 
     const filtered = allEntries.filter(exp => {
         if (category && exp.category !== category) return false;
@@ -6051,14 +6056,14 @@ function renderExpensesTable() {
         if (dateRange === 'today') {
             if (exp.date !== todayStr) return false;
         } else if (dateRange === 'week') {
-            const expDate = new Date(exp.date);
+            const expDate = parseLocalDate(exp.date);
             const diffDays = (now - expDate) / (1000 * 60 * 60 * 24);
             if (diffDays < 0 || diffDays > 7) return false;
         } else if (dateRange === 'month') {
-            const expDate = new Date(exp.date);
+            const expDate = parseLocalDate(exp.date);
             if (expDate.getMonth() !== currentMonth || expDate.getFullYear() !== currentYear) return false;
         } else if (dateRange === 'last_month') {
-            const expDate = new Date(exp.date);
+            const expDate = parseLocalDate(exp.date);
             const targetMonth = currentMonth === 0 ? 11 : currentMonth - 1;
             const targetYear = currentMonth === 0 ? currentYear - 1 : currentYear;
             if (expDate.getMonth() !== targetMonth || expDate.getFullYear() !== targetYear) return false;
@@ -6136,10 +6141,10 @@ function renderExpensesTable() {
                                 +${sym}${Number(exp.amount).toLocaleString(loc, { minimumFractionDigits: 2 })}
                             </div>
                             <div class="d-flex justify-content-end gap-2 mt-1">
-                                <button class="btn btn-sm btn-link text-primary p-0" onclick="editIncome('${exp.id}')">
+                                <button type="button" class="btn btn-sm btn-link text-primary p-0" data-inc-action="edit" data-id="${escapeHtml(String(exp.id))}">
                                     <i class="bi bi-pencil"></i>
                                 </button>
-                                <button class="btn btn-sm btn-link text-danger p-0" onclick="deleteIncome('${exp.id}')">
+                                <button type="button" class="btn btn-sm btn-link text-danger p-0" data-inc-action="delete" data-id="${escapeHtml(String(exp.id))}">
                                     <i class="bi bi-trash"></i>
                                 </button>
                             </div>
@@ -6203,10 +6208,10 @@ function renderExpensesTable() {
                             ${sym}${Number(exp.amount).toLocaleString(loc, { minimumFractionDigits: 2 })}
                         </div>
                         <div class="d-flex justify-content-end gap-2 mt-1">
-                            <button type="button" class="btn btn-sm btn-link text-primary p-0" onclick="event.stopPropagation(); editExpense('${escapeHtml(String(exp.id))}')">
+                            <button type="button" class="btn btn-sm btn-link text-primary p-0" data-exp-action="edit" data-id="${escapeHtml(String(exp.id))}">
                                 <i class="bi bi-pencil"></i>
                             </button>
-                            <button type="button" class="btn btn-sm btn-link text-danger p-0" onclick="event.stopPropagation(); deleteExpense('${escapeHtml(String(exp.id))}')">
+                            <button type="button" class="btn btn-sm btn-link text-danger p-0" data-exp-action="delete" data-id="${escapeHtml(String(exp.id))}">
                                 <i class="bi bi-trash"></i>
                             </button>
                         </div>
@@ -6353,7 +6358,7 @@ function checkOverspendGuardrail(category, newAmount, isQuickAdd = false, quickA
     let currentCategorySpend = 0;
 
     state.expenses.forEach(exp => {
-        const d = new Date(exp.date);
+        const d = parseLocalDate(exp.date);
         if (d.getMonth() === currentMonth && d.getFullYear() === currentYear && exp.category === category) {
             currentCategorySpend += (Number(exp.amount) || 0);
         }
@@ -6898,7 +6903,7 @@ function renderReportsChart(selectedType) {
 
     getActiveExpenses().forEach(exp => {
         const amt = Number(exp.amount) || 0;
-        const d = new Date(exp.date);
+        const d = parseLocalDate(exp.date);
 
         if (d.getFullYear() === currentYear) {
             monthlyTotals[d.getMonth()] += amt;
@@ -6992,7 +6997,7 @@ function renderReportsChart(selectedType) {
             const dailyTotals = new Array(daysInMonth).fill(0);
 
             state.expenses.forEach(exp => {
-                const d = new Date(exp.date);
+                const d = parseLocalDate(exp.date);
                 if (d.getMonth() === targetMonth && d.getFullYear() === targetYear) {
                     const idx = d.getDate() - 1;
                     if (idx >= 0 && idx < daysInMonth) {
@@ -7351,7 +7356,7 @@ async function exportMonthlyPDF() {
     const fmt = (n) => `${sym}${(Number(n) || 0).toLocaleString(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
     const monthExpenses = (state.expenses || []).filter(exp => {
-        const d = new Date(exp.date);
+        const d = parseLocalDate(exp.date);
         return d.getMonth() === sel.month && d.getFullYear() === sel.year;
     }).sort((a, b) => new Date(a.date) - new Date(b.date));
 
@@ -7796,7 +7801,6 @@ function handleImportJSON(event) {
                 persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
                 renderCreditCardsDropdown();
                 renderCreditCardsSummary();
-    renderFamilySplitSummary();
             }
             if (Array.isArray(data.incomes)) {
                 state.incomes = data.incomes;
@@ -7885,10 +7889,14 @@ function formatDateDisplay(dateStr) {
 }
 
 function escapeHtml(text) {
-    if (!text) return '';
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
+    if (text === null || text === undefined) return '';
+    return String(text).replace(/[&<>"']/g, ch => ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;'
+    }[ch]));
 }
 
 // ==========================================
@@ -7901,6 +7909,50 @@ document.addEventListener('DOMContentLoaded', () => {
     initNetworkListeners();
     initMobilePullToRefresh();
     initSwipeToDeleteRows();
+
+    // Delegated row actions (avoids inline onclick string interpolation)
+    document.addEventListener('click', (e) => {
+        const expBtn = e.target.closest('[data-exp-action]');
+        if (expBtn) {
+            e.stopPropagation();
+            const id = expBtn.getAttribute('data-id');
+            if (expBtn.getAttribute('data-exp-action') === 'edit') editExpense(id);
+            else deleteExpense(id);
+            return;
+        }
+        const incBtn = e.target.closest('[data-inc-action]');
+        if (incBtn) {
+            e.stopPropagation();
+            const id = incBtn.getAttribute('data-id');
+            if (incBtn.getAttribute('data-inc-action') === 'edit') editIncome(id);
+            else deleteIncome(id);
+            return;
+        }
+        const settleBtn = e.target.closest('[data-settle-from]');
+        if (settleBtn) {
+            recordFamilySettlement(
+                settleBtn.getAttribute('data-settle-from'),
+                settleBtn.getAttribute('data-settle-to'),
+                parseFloat(settleBtn.getAttribute('data-settle-amount')) || 0
+            );
+            return;
+        }
+        const cardBtn = e.target.closest('[data-card-action]');
+        if (cardBtn) {
+            const action = cardBtn.getAttribute('data-card-action');
+            const id = cardBtn.getAttribute('data-id');
+            if (action === 'pay') openPayCardBillModal(id);
+            else if (action === 'edit') openEditCreditCardModal(id);
+            else if (action === 'delete') deleteCreditCard(id);
+        }
+    });
+
+    // Prevent Bootstrap modal aria-hidden focus warning
+    document.addEventListener('hide.bs.modal', () => {
+        if (document.activeElement && typeof document.activeElement.blur === 'function') {
+            document.activeElement.blur();
+        }
+    });
     initSharedGeminiKeyListener();
     loadAllLocalData();
 
@@ -7913,7 +7965,6 @@ document.addEventListener('DOMContentLoaded', () => {
     renderCategoryLimitsInputs();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
-    renderFamilySplitSummary();
     updateBudgetsUI();
     initGeminiSettingsUI();
     renderAiStatusBanner();
@@ -7956,8 +8007,24 @@ function withTimeout(promise, ms = 4500) {
 async function preloadUserCloudData(uid) {
     if (!isFirebaseReady || !db || !uid || !navigator.onLine) return;
     try {
-        // Fetch lightweight profile node first so name & income load immediately
-        const profileSnap = await db.ref(`users/${uid}/profile`).once('value');
+        // Fetch lightweight nodes + recent 500 expenses in parallel for fast, scalable startup
+        const base = `users/${uid}`;
+        const [
+            profileSnap, goalSnap, cardsSnap, incomesSnap, budgetsSnap,
+            nwSnap, subsSnap, wishSnap, catsSnap, expSnap
+        ] = await Promise.all([
+            db.ref(`${base}/profile`).once('value'),
+            db.ref(`${base}/goal`).once('value'),
+            db.ref(`${base}/creditCards`).once('value'),
+            db.ref(`${base}/incomes`).once('value'),
+            db.ref(`${base}/budgets`).once('value'),
+            db.ref(`${base}/net_worth`).once('value'),
+            db.ref(`${base}/subscriptions`).once('value'),
+            db.ref(`${base}/wishlist`).once('value'),
+            db.ref(`${base}/customCategories`).once('value'),
+            db.ref(`${base}/expenses`).orderByChild('date').limitToLast(500).once('value')
+        ]);
+
         const profileVal = profileSnap.val();
         if (profileVal) {
             const cleanedProfile = { ...profileVal };
@@ -7966,78 +8033,86 @@ async function preloadUserCloudData(uid) {
             persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
         }
 
-        const userSnap = await db.ref(`users/${uid}`).once('value');
-        const userData = userSnap.val();
-        if (userData) {
-            if (userData.profile) {
-                const cleanedProfile = { ...userData.profile };
-                if (cleanedProfile.username === 'Guest') delete cleanedProfile.username;
-                state.profile = { ...state.profile, ...cleanedProfile };
-                persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
-            }
-            if (userData.goal) {
-                state.goal = { ...state.goal, ...userData.goal };
-                persistLocalData(STORAGE_KEYS.GOAL, state.goal);
-            }
-            if (Array.isArray(userData.creditCards)) {
-                state.creditCards = userData.creditCards;
-                persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
-            }
-            if (userData.incomes) {
-                const incList = Object.keys(userData.incomes).map(id => ({ id, ...userData.incomes[id] }));
-                incList.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
-                state.incomes = incList;
-                persistLocalData(STORAGE_KEYS.INCOMES, state.incomes);
-            }
-            if (userData.budgets) {
-                state.budgets = userData.budgets;
-                persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
-            }
-            if (userData.net_worth) {
-                state.netWorth = { ...state.netWorth, ...userData.net_worth };
-                persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
-            }
-            if (userData.subscriptions) {
-                state.subscriptions = Object.keys(userData.subscriptions).map(id => ({ id, ...userData.subscriptions[id] }));
-                persistLocalData(STORAGE_KEYS.SUBSCRIPTIONS, state.subscriptions);
-            }
-            if (userData.wishlist) {
-                const wishList = Object.keys(userData.wishlist).map(id => ({ id, ...userData.wishlist[id] }));
-                wishList.sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
-                state.wishlist = wishList;
-                persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
-            }
-            if (userData.customCategories) {
-                const catList = Array.isArray(userData.customCategories)
-                    ? userData.customCategories
-                    : Object.keys(userData.customCategories).map(k => userData.customCategories[k]);
-                state.customCategories = catList.filter(Boolean);
-                persistLocalData(STORAGE_KEYS.CUSTOM_CATEGORIES, state.customCategories);
-            }
-            if (userData.expenses) {
-                const expList = Object.keys(userData.expenses).map(id => ({ id, ...userData.expenses[id] }));
-                expList.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
-                state.expenses = expList;
-                persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
-            }
-            if (userData.profile && userData.profile.familyId) {
-                const famSnap = await db.ref(`families/${userData.profile.familyId}`).once('value');
-                const famVal = famSnap.val();
-                if (famVal) {
-                    const expObj = famVal.expenses || {};
-                    const famExps = Object.keys(expObj).map(id => ({ id, ...expObj[id] }));
-                    famExps.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
-                    state.family = {
-                        id: userData.profile.familyId,
-                        name: famVal.name || 'Family Household',
-                        inviteCode: famVal.inviteCode || '',
-                        owner: famVal.owner || '',
-                        members: famVal.members || {},
-                        expenses: famExps,
-                        budgets: famVal.budgets || {}
-                    };
-                    persistLocalData(STORAGE_KEYS.FAMILY, state.family);
-                }
+        const goalVal = goalSnap.val();
+        if (goalVal) {
+            state.goal = { ...state.goal, ...goalVal };
+            persistLocalData(STORAGE_KEYS.GOAL, state.goal);
+        }
+
+        const cardsVal = cardsSnap.val();
+        if (Array.isArray(cardsVal)) {
+            state.creditCards = cardsVal;
+            persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
+        }
+
+        const incomesVal = incomesSnap.val();
+        if (incomesVal) {
+            const incList = Object.keys(incomesVal).map(id => ({ id, ...incomesVal[id] }));
+            incList.sort((a, b) => parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt));
+            state.incomes = incList;
+            persistLocalData(STORAGE_KEYS.INCOMES, state.incomes);
+        }
+
+        const budgetsVal = budgetsSnap.val();
+        if (budgetsVal) {
+            state.budgets = budgetsVal;
+            persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
+        }
+
+        const nwVal = nwSnap.val();
+        if (nwVal) {
+            state.netWorth = { ...state.netWorth, ...nwVal };
+            persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
+        }
+
+        const subsVal = subsSnap.val();
+        if (subsVal) {
+            state.subscriptions = Object.keys(subsVal).map(id => ({ id, ...subsVal[id] }));
+            persistLocalData(STORAGE_KEYS.SUBSCRIPTIONS, state.subscriptions);
+        }
+
+        const wishVal = wishSnap.val();
+        if (wishVal) {
+            const wishList = Object.keys(wishVal).map(id => ({ id, ...wishVal[id] }));
+            wishList.sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
+            state.wishlist = wishList;
+            persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
+        }
+
+        const catsVal = catsSnap.val();
+        if (catsVal) {
+            const catList = Array.isArray(catsVal)
+                ? catsVal
+                : Object.keys(catsVal).map(k => catsVal[k]);
+            state.customCategories = catList.filter(Boolean);
+            persistLocalData(STORAGE_KEYS.CUSTOM_CATEGORIES, state.customCategories);
+        }
+
+        const expVal = expSnap.val();
+        if (expVal) {
+            const expList = Object.keys(expVal).map(id => ({ id, ...expVal[id] }));
+            expList.sort((a, b) => parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt));
+            state.expenses = expList;
+            persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+        }
+
+        if (profileVal && profileVal.familyId) {
+            const famSnap = await db.ref(`families/${profileVal.familyId}`).once('value');
+            const famVal = famSnap.val();
+            if (famVal) {
+                const expObj = famVal.expenses || {};
+                const famExps = Object.keys(expObj).map(id => ({ id, ...expObj[id] }));
+                famExps.sort((a, b) => parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt));
+                state.family = {
+                    id: profileVal.familyId,
+                    name: famVal.name || 'Family Household',
+                    inviteCode: famVal.inviteCode || '',
+                    owner: famVal.owner || '',
+                    members: famVal.members || {},
+                    expenses: famExps,
+                    budgets: famVal.budgets || {}
+                };
+                persistLocalData(STORAGE_KEYS.FAMILY, state.family);
             }
         }
     } catch (err) {
@@ -8087,7 +8162,6 @@ async function preloadUserCloudData(uid) {
                     renderCategoryDropdowns();
                     renderCreditCardsDropdown();
                     renderCreditCardsSummary();
-    renderFamilySplitSummary();
                     updateNetWorthDisplay();
                     renderDashboard();
                     renderExpensesTable();

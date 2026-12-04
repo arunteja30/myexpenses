@@ -2,15 +2,15 @@
  * Service Worker for Smart Expense Manager (Static PWA)
  */
 
-const CACHE_NAME = 'expense-manager-static-v103';
+const CACHE_NAME = 'expense-manager-static-v108';
 
 const STATIC_ASSETS = [
     './',
     'index.html',
+    'privacy.html',
     'manifest.json',
     'static/css/style.css',
     'static/js/app.js',
-    'static/manifest.json',
     'static/icons/icon-72x72.png',
     'static/icons/icon-96x96.png',
     'static/icons/icon-128x128.png',
@@ -62,8 +62,9 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
-    // Bypass Firebase and Gemini API endpoints so network calls always flow through
-    if (url.hostname.includes('firebasedatabase.app') ||
+    // Bypass Firebase, Gemini, and local /api/* endpoints so network calls always flow through
+    if (url.pathname.startsWith('/api/') ||
+        url.hostname.includes('firebasedatabase.app') ||
         url.hostname.includes('identitytoolkit.googleapis.com') ||
         url.hostname.includes('securetoken.googleapis.com') ||
         url.hostname.includes('generativelanguage.googleapis.com')) {

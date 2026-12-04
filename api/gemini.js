@@ -98,6 +98,10 @@ export default async function handler(req, res) {
         ? parts
         : [{ text: String(prompt || "") }];
 
+    if (requestParts.length > 8 || JSON.stringify(requestParts).length > 6000000) {
+        return res.status(413).json({ error: { message: "Request payload too large." } });
+    }
+
     const payload = {
         contents: [{ role: "user", parts: requestParts }],
         generationConfig: { temperature: 0.3, maxOutputTokens: 2048 }
