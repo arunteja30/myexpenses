@@ -82,7 +82,8 @@ export const state = {
         search: "",
         dateRange: "all",
         dateFrom: "",
-        dateTo: ""
+        dateTo: "",
+        sort: "date_desc"
     },
     guardrail_enabled: true,
     pendingExpense: null

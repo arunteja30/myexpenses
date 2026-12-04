@@ -5587,6 +5587,8 @@ function applyFilters() {
     state.filter.category = document.getElementById('filter-category').value;
     state.filter.type = document.getElementById('filter-type').value;
     state.filter.search = (document.getElementById('filter-search').value || '').toLowerCase().trim();
+    const sortEl = document.getElementById('filter-sort');
+    state.filter.sort = sortEl ? sortEl.value : 'date_desc';
     renderExpensesTable();
 }
 
@@ -5594,11 +5596,13 @@ function resetFilters() {
     document.getElementById('filter-category').value = '';
     document.getElementById('filter-type').value = '';
     document.getElementById('filter-search').value = '';
+    const sortEl = document.getElementById('filter-sort');
+    if (sortEl) sortEl.value = 'date_desc';
     const fromEl = document.getElementById('filter-date-from');
     const toEl = document.getElementById('filter-date-to');
     if (fromEl) fromEl.value = '';
     if (toEl) toEl.value = '';
-    state.filter = { category: '', type: '', search: '', dateRange: 'all', dateFrom: '', dateTo: '' };
+    state.filter = { category: '', type: '', search: '', dateRange: 'all', dateFrom: '', dateTo: '', sort: 'date_desc' };
     document.querySelectorAll('.date-filter-btn').forEach(btn => {
         btn.classList.toggle('active', btn.getAttribute('data-range') === 'all');
     });
@@ -5779,6 +5783,23 @@ function renderExpensesTable() {
         }
 
         return true;
+    });
+
+    const sortMode = state.filter.sort || 'date_desc';
+    filtered.sort((a, b) => {
+        if (sortMode === 'date_asc') {
+            return parseLocalDate(a.date || a.createdAt) - parseLocalDate(b.date || b.createdAt);
+        }
+        if (sortMode === 'amount_desc') {
+            return (Number(b.amount) || 0) - (Number(a.amount) || 0);
+        }
+        if (sortMode === 'amount_asc') {
+            return (Number(a.amount) || 0) - (Number(b.amount) || 0);
+        }
+        if (sortMode === 'category_asc') {
+            return String(a.category || '').localeCompare(String(b.category || ''));
+        }
+        return parseLocalDate(b.date || b.createdAt) - parseLocalDate(a.date || a.createdAt);
     });
 
     const expenseItems = filtered.filter(item => item._txKind !== 'income');

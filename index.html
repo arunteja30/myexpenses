@@ -44,7 +44,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=109" rel="stylesheet">
+    <link href="static/css/style.css?v=110" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -1507,13 +1507,24 @@
                                     <input type="date" class="form-control form-control-sm" id="filter-date-to" onchange="applyCustomDateRange()">
                                 </div>
 
-                                <div class="col-8 col-md-4">
+                                <div class="col-6 col-md-3">
+                                    <label class="form-label small fw-semibold mb-1">Sort By</label>
+                                    <select class="form-select form-select-sm" id="filter-sort" onchange="applyFilters()">
+                                        <option value="date_desc">Newest First</option>
+                                        <option value="date_asc">Oldest First</option>
+                                        <option value="amount_desc">Highest Amount</option>
+                                        <option value="amount_asc">Lowest Amount</option>
+                                        <option value="category_asc">Category (A–Z)</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-6 col-md-3">
                                     <label class="form-label small fw-semibold mb-1">Search Notes</label>
                                     <input type="text" class="form-control form-control-sm" id="filter-search"
                                         placeholder="Search description..." oninput="applyFilters()">
                                 </div>
 
-                                <div class="col-4 col-md-2">
+                                <div class="col-12 col-md-2">
                                     <button class="btn btn-outline-secondary btn-sm w-100" onclick="resetFilters()">
                                         <i class="bi bi-arrow-counterclockwise"></i> Reset
                                     </button>
@@ -3063,7 +3074,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script type="module" src="static/js/app.js?v=109"></script>
+    <script type="module" src="static/js/app.js?v=110"></script>
 </body>
 
 </html>
