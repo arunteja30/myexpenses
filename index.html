@@ -44,7 +44,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=77" rel="stylesheet">
+    <link href="static/css/style.css?v=81" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -805,7 +805,7 @@
                                     <a href="#" onclick="navigate('settings'); switchSettingsTab('budgets'); return false;"
                                         class="small text-decoration-none">Edit Limits</a>
                                 </div>
-                                <div id="dash-category-budgets" class="row g-2"></div>
+                                <div id="dash-category-budgets" class="d-flex flex-nowrap overflow-x-auto gap-2 pb-1 cat-spend-strip"></div>
                             </div>
 
                             <!-- PANEL 2: Runway & Goals -->
@@ -1210,6 +1210,7 @@
                                             <option value="Food">🍔 Food &amp; Groceries (Veggies, Fruits, Supermarket)</option>
                                             <option value="Bills">💡 Bills &amp; Recharges (Mobile, WiFi, DTH, Electricity)</option>
                                             <option value="Debt">💳 Credit Card &amp; Loans (CC Bill, EMIs, Repayments)</option>
+                                            <option value="Lent">🤝 Money Lent / Friend IOU (Receivable)</option>
                                             <option value="Investments">🪙 Investments &amp; Savings (Gold, Silver, SIPs, Mutual Funds)</option>
                                             <option value="Transportation">🚗 Transportation &amp; Fuel</option>
                                             <option value="Shopping">🛍️ Shopping &amp; Lifestyle</option>
@@ -1228,6 +1229,7 @@
                                             <option value="Freelance">💻 Freelance / Consulting</option>
                                             <option value="Business">🏢 Business / Side Hustle</option>
                                             <option value="Dividends">📈 Dividends / Interest</option>
+                                            <option value="Repayment">🤝 Loan Repayment Received</option>
                                             <option value="Cashback">🎁 Cashback / Refund</option>
                                             <option value="Bonus">🎉 Bonus / Gift</option>
                                             <option value="Other">💰 Other Income</option>
@@ -1673,7 +1675,7 @@
                                     <i class="bi bi-speedometer2 me-1"></i><span class="d-none d-sm-inline">Telemetry </span>Radar
                                 </button>
                                 <button type="button" class="btn ai-mode-btn rounded-pill py-1 px-2 px-sm-3 fw-semibold flex-fill text-nowrap" id="ai-mode-btn-copilot" onclick="switchAiStudioMode('copilot')">
-                                    <i class="bi bi-chat-quote-fill me-1"></i>Copilot<span class="d-none d-sm-inline"> Chat</span>
+                                    <i class="bi bi-stars me-1"></i>Ask Advisor
                                 </button>
                             </div>
                             <button class="btn btn-outline-secondary btn-sm rounded-circle py-1 px-2 flex-shrink-0" onclick="navigate('settings'); switchSettingsTab('ai'); return false;" title="AI Settings">
@@ -2898,7 +2900,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script src="static/js/app.js?v=77"></script>
+    <script src="static/js/app.js?v=81"></script>
 </body>
 
 </html>

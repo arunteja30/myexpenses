@@ -787,6 +787,7 @@ const DEFAULT_CATEGORIES = [
     { id: 'Food', name: 'Food', label: 'Food & Groceries (Veggies, Fruits, Supermarket)', icon: 'bi-cup-hot', emoji: '🍔', defaultType: 'wanted' },
     { id: 'Bills', name: 'Bills', label: 'Bills & Recharges (Mobile, WiFi, DTH, Electricity)', icon: 'bi-lightning-charge', emoji: '💡', defaultType: 'wanted' },
     { id: 'Debt', name: 'Debt', label: 'Credit Card & Loans (CC Bill, EMIs, Repayments)', icon: 'bi-credit-card-2-front', emoji: '💳', defaultType: 'wanted' },
+    { id: 'Lent', name: 'Lent', label: 'Money Lent / Friend IOU (Receivable)', icon: 'bi-people', emoji: '🤝', defaultType: 'wanted' },
     { id: 'Investments', name: 'Investments', label: 'Investments & Savings (Gold, Silver, SIPs, Mutual Funds)', icon: 'bi-coin', emoji: '🪙', defaultType: 'wanted' },
     { id: 'Transportation', name: 'Transportation', label: 'Transportation & Fuel', icon: 'bi-car-front', emoji: '🚗', defaultType: 'wanted' },
     { id: 'Shopping', name: 'Shopping', label: 'Shopping & Lifestyle', icon: 'bi-bag-check', emoji: '🛍️', defaultType: 'unwanted' },
@@ -843,6 +844,8 @@ function getCategoryMeta(category) {
             return { icon: 'bi-coin', emoji: '🪙', class: 'cat-avatar-investments' };
         case 'Debt':
             return { icon: 'bi-credit-card-2-front', emoji: '💳', class: 'cat-avatar-debt' };
+        case 'Lent':
+            return { icon: 'bi-people', emoji: '🤝', class: 'cat-avatar-investments' };
         case 'Gifts':
             return { icon: 'bi-gift', emoji: '🎁', class: 'cat-avatar-gifts' };
         default:
@@ -3246,27 +3249,40 @@ function renderCategoryBudgets(currentMonthTotals = null) {
         const sym = getCurrencySymbol();
         const loc = getCurrencyLocale();
         const ccSpent = Number(ccCategoryTotals[cat]) || 0;
+        const rawPct = limit > 0 ? Math.round((spent / limit) * 100) : 0;
+        const statusPill = limit > 0
+            ? (isExceeded
+                ? `<span class="badge bg-danger-subtle text-danger rounded-pill" style="font-size: 0.62rem;">${rawPct}%</span>`
+                : (pct > 75
+                    ? `<span class="badge bg-warning-subtle text-warning-emphasis rounded-pill" style="font-size: 0.62rem;">${rawPct}%</span>`
+                    : `<span class="badge bg-success-subtle text-success rounded-pill" style="font-size: 0.62rem;">${rawPct}%</span>`))
+            : `<span class="badge bg-body-secondary text-primary rounded-pill" style="font-size: 0.6rem;">+ Limit</span>`;
 
         return `
-            <div class="col-6 col-md-4">
-                <div class="p-2 border rounded bg-body-tertiary h-100" style="cursor: pointer;" onclick="navigate('settings'); switchSettingsTab('budgets');" title="Tap to edit limit for ${escapeHtml(cat)}">
-                    <div class="d-flex justify-content-between align-items-center gap-1 mb-1" style="font-size: 0.74rem;">
-                        <span class="fw-semibold text-truncate">${metaEmoji} ${escapeHtml(cat)}</span>
-                        <span class="flex-shrink-0">${sym}${spent.toLocaleString(loc)}${limit > 0 ? ` <span class="text-muted">/ ${sym}${limit.toLocaleString(loc)}</span>` : ''}</span>
+            <div class="cat-spend-card p-2 px-3 d-flex flex-column justify-content-between" onclick="navigate('settings'); switchSettingsTab('budgets');" title="Tap to edit limit for ${escapeHtml(cat)}">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                    <div class="d-flex align-items-center gap-2 min-w-0">
+                        <span class="cat-spend-icon">${metaEmoji}</span>
+                        <span class="fw-bold text-truncate" style="font-size: 0.78rem;">${escapeHtml(cat)}</span>
                     </div>
-                    ${limit > 0 ? `
-                        <div class="progress" style="height: 5px;">
-                            <div class="progress-bar ${barClass}" style="width: ${pct}%"></div>
-                        </div>
-                        ${isExceeded ? `<span class="badge bg-danger mt-1" style="font-size: 0.6rem;">+${sym}${(spent - limit).toLocaleString(loc)} over</span>` : ''}
-                    ` : `
-                        <div class="d-flex justify-content-between align-items-center">
-                            <span class="text-muted" style="font-size: 0.65rem;">No limit set</span>
-                            <span class="text-primary" style="font-size: 0.65rem;">Set</span>
-                        </div>
-                    `}
-                    ${ccSpent > 0 ? `<div class="text-danger mt-1" style="font-size: 0.63rem;">💳 ${sym}${ccSpent.toLocaleString(loc)} via Card</div>` : ''}
+                    ${statusPill}
                 </div>
+
+                <div class="d-flex align-items-baseline justify-content-between gap-1 mb-1">
+                    <div class="text-truncate">
+                        <span class="fw-bold small cat-budget-amt">${sym}${spent.toLocaleString(loc)}</span>
+                        ${limit > 0 ? `<span class="text-muted" style="font-size: 0.68rem;">/ ${sym}${limit.toLocaleString(loc)}</span>` : ''}
+                    </div>
+                    ${ccSpent > 0 ? `<span class="text-danger fw-semibold flex-shrink-0" style="font-size: 0.62rem;">💳 ${sym}${ccSpent.toLocaleString(loc)}</span>` : ''}
+                </div>
+
+                ${limit > 0 ? `
+                    <div class="progress rounded-pill" style="height: 4px;">
+                        <div class="progress-bar rounded-pill ${barClass}" style="width: ${pct}%"></div>
+                    </div>
+                ` : `
+                    <div class="text-muted" style="font-size: 0.62rem;">Tap to set limit</div>
+                `}
             </div>
         `;
     }).join('');
@@ -5536,6 +5552,7 @@ const AUTO_CATEGORY_RULES = [
     { category: 'Food', keywords: ['swiggy', 'zomato', 'grocery', 'groceries', 'veggies', 'vegetable', 'milk', 'fruits', 'dmart', 'blinkit', 'zepto', 'instamart', 'tea', 'coffee', 'chai', 'lunch', 'dinner', 'breakfast', 'restaurant', 'cafe', 'food'] },
     { category: 'Bills', keywords: ['recharge', 'jio', 'airtel', 'vi', 'bsnl', 'wifi', 'broadband', 'electricity', 'water', 'gas', 'cylinder', 'dth', 'bill', 'rent', 'maintenance'] },
     { category: 'Debt', keywords: ['credit card', 'cc bill', 'emi', 'loan', 'repayment', 'hdfc card', 'icici card', 'sbi card', 'axis card'] },
+    { category: 'Lent', keywords: ['lent', 'lend', 'friend', 'iou', 'udhaar', 'borrow', 'loan given', 'split'] },
     { category: 'Investments', keywords: ['gold', 'silver', 'sip', 'mutual fund', 'nifty', 'stocks', 'ppf', 'fd', 'rd', 'nps', 'savings', 'invest'] },
     { category: 'Transportation', keywords: ['uber', 'ola', 'rapido', 'cab', 'auto', 'metro', 'bus', 'train', 'petrol', 'diesel', 'fuel', 'parking', 'toll'] },
     { category: 'Entertainment', keywords: ['netflix', 'prime', 'hotstar', 'spotify', 'movie', 'cinema', 'pvr', 'inox', 'game', 'concert'] },
