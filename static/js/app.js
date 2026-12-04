@@ -6026,6 +6026,39 @@ async function confirmResetAllData() {
     showToast("All application data has been reset to zero.", "success");
 }
 
+async function confirmDeleteAccount() {
+    if (!confirm("⚠️ DELETE ACCOUNT & ALL DATA:\n\nThis will permanently delete your SpendWise account, cloud database records, and all local data on this device.\n\nThis cannot be undone. Continue?")) {
+        return;
+    }
+
+    const isRegistered = Boolean(typeof auth !== 'undefined' && auth && auth.currentUser && state.user && !state.user.isGuest);
+    if (isRegistered) {
+        try {
+            if (isFirebaseReady && db && navigator.onLine) {
+                await db.ref(`users/${state.user.uid}`).remove();
+            }
+            await auth.currentUser.delete();
+        } catch (err) {
+            if (err && err.code === 'auth/requires-recent-login') {
+                showToast("Please sign out and sign back in, then tap Delete Account again to confirm.", "warning");
+                return;
+            }
+            console.warn("Account deletion error:", err);
+            showToast(err?.message || "Could not delete cloud account right now.", "danger");
+            return;
+        }
+    }
+
+    Object.values(STORAGE_KEYS).forEach(k => localStorage.removeItem(k));
+    localStorage.removeItem('myexpenses_offline_queue');
+    state.user = getOrCreateGuestUser();
+    loadAllLocalData();
+    updateUserUI();
+    renderDashboard();
+    showToast("Account and all data permanently deleted.", "info");
+    navigate('landing');
+}
+
 async function handleVerifyPasswordAndClear(e) {
     e.preventDefault();
 

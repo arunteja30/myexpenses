@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Privacy Policy — SpendWise</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        body {
+            background: #f8fafc;
+            color: #1e293b;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        }
+        .policy-card {
+            max-width: 760px;
+            margin: 32px auto;
+            background: #ffffff;
+            border-radius: 16px;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+        }
+    </style>
+</head>
+<body>
+    <main class="container px-3">
+        <div class="policy-card p-4 p-md-5">
+            <div class="d-flex justify-content-between align-items-center mb-4">
+                <h1 class="h3 fw-bold mb-0 text-success">SpendWise Privacy Policy</h1>
+                <a href="./index.html" class="btn btn-outline-success btn-sm rounded-pill px-3">Back to App</a>
+            </div>
+            <p class="text-muted small">Last updated: December 2026</p>
+
+            <h2 class="h5 fw-bold mt-4">1. Overview</h2>
+            <p>SpendWise is a personal expense tracking and budgeting application. We respect your financial privacy and only collect data necessary to provide sync and optional AI features.</p>
+
+            <h2 class="h5 fw-bold mt-4">2. Data We Store</h2>
+            <ul>
+                <li><strong>Local Device Storage:</strong> When using Guest / Local Device Mode, your transactions, budgets, cards, incomes, and net worth stay strictly on your device.</li>
+                <li><strong>Cloud Sync (Optional Sign-In):</strong> If you create an account or sign in with Google/Email via Firebase Authentication, your email address and financial entries are stored in your private Firebase Realtime Database node accessible only to your authenticated user ID.</li>
+            </ul>
+
+            <h2 class="h5 fw-bold mt-4">3. AI Financial Advisor &amp; Receipt Scanning</h2>
+            <p>When you explicitly request an AI audit, ask a question in Ask Advisor, or scan a receipt, summarized financial context or the selected receipt image is sent over HTTPS to Google Gemini via our secure server proxy solely to generate your response. SpendWise does not sell or share your data with advertisers or third-party data brokers.</p>
+
+            <h2 class="h5 fw-bold mt-4">4. Security</h2>
+            <p>SpendWise supports optional local PIN / biometric lock and 1-tap balance masking (<code>••••</code>) on your device. All network communication uses HTTPS encryption.</p>
+
+            <h2 class="h5 fw-bold mt-4">5. Data &amp; Account Deletion</h2>
+            <p>You can permanently delete all local and cloud financial records — and your SpendWise account — anytime inside the app under <strong>Settings → Danger Zone → Delete Account &amp; Data</strong>, or by using <strong>Factory Reset All Data</strong>.</p>
+        </div>
+    </main>
+</body>
+</html>
