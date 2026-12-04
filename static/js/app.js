@@ -58,6 +58,7 @@ const state = {
     subscriptions: [],
     wishlist: [],
     customCategories: [],
+    creditCards: [],
     expenses: [],
     activeView: "landing",
     authMode: "login",
@@ -118,7 +119,7 @@ async function promptInstallApp() {
     deferredPrompt.prompt();
     const { outcome } = await deferredPrompt.userChoice;
     if (outcome === 'accepted') {
-        showToast("Installing MyExpenses app to your Home Screen!", "success");
+        showToast("Installing SpendWise app to your Home Screen!", "success");
     }
     deferredPrompt = null;
     const installBtn = document.getElementById('btn-install-app');
@@ -158,6 +159,7 @@ const STORAGE_KEYS = {
     GEMINI_KEY: 'myexpenses_gemini_key',
     GEMINI_MODEL: 'myexpenses_gemini_model',
     CUSTOM_CATEGORIES: 'myexpenses_data_custom_categories',
+    CREDIT_CARDS: 'myexpenses_data_credit_cards',
     VISITED: 'myexpenses_visited'
 };
 
@@ -226,6 +228,11 @@ function loadAllLocalData() {
         if (Array.isArray(storedCustomCats)) {
             state.customCategories = storedCustomCats;
         }
+
+        const storedCards = JSON.parse(localStorage.getItem(STORAGE_KEYS.CREDIT_CARDS));
+        if (Array.isArray(storedCards)) {
+            state.creditCards = storedCards;
+        }
     } catch (e) {
         console.warn("Failed loading from localStorage:", e);
     }
@@ -256,6 +263,9 @@ async function saveExpenseRecord(expenseData, editId = null) {
         fullExpense.createdAt = fullExpense.createdAt || new Date().toISOString();
     }
 
+    // Track previous expense for Credit Card balance delta on edit
+    const oldExpense = editId ? state.expenses.find(e => e.id === editId) : null;
+
     // 1. Immediate Optimistic Local Update
     if (editId) {
         const idx = state.expenses.findIndex(e => e.id === editId);
@@ -273,6 +283,14 @@ async function saveExpenseRecord(expenseData, editId = null) {
 
     // Save to localStorage
     persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+
+    // Auto-update Credit Card bill balance (revert old on edit, apply new)
+    if (oldExpense && oldExpense.payment_method === 'credit_card') {
+        adjustCreditCardBalance(oldExpense.card_id, -(Number(oldExpense.amount) || 0));
+    }
+    if (fullExpense.payment_method === 'credit_card') {
+        adjustCreditCardBalance(fullExpense.card_id, Number(fullExpense.amount) || 0);
+    }
 
     // Refresh UI immediately
     if (state.activeView === 'dashboard') renderDashboard();
@@ -299,8 +317,13 @@ async function saveExpenseRecord(expenseData, editId = null) {
 async function deleteExpenseRecord(id) {
     const idx = state.expenses.findIndex(e => e.id === id);
     if (idx !== -1) {
+        const removed = state.expenses[idx];
         state.expenses.splice(idx, 1);
         persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+
+        if (removed && removed.payment_method === 'credit_card') {
+            adjustCreditCardBalance(removed.card_id, -(Number(removed.amount) || 0));
+        }
 
         if (state.activeView === 'dashboard') renderDashboard();
         if (state.activeView === 'expenses') renderExpensesTable();
@@ -348,6 +371,11 @@ async function syncLocalDataToCloud(uid) {
         // Sync custom categories
         if (state.customCategories && state.customCategories.length > 0) {
             await db.ref(`users/${uid}/customCategories`).set(state.customCategories);
+        }
+
+        // Sync credit cards
+        if (state.creditCards && state.creditCards.length > 0) {
+            await db.ref(`users/${uid}/creditCards`).set(state.creditCards);
         }
 
         // Sync net worth
@@ -532,7 +560,7 @@ function navigate(viewName, params = {}) {
     const navTitleEl = document.getElementById('nav-brand-title');
     const navSubEl = document.getElementById('nav-brand-subtitle');
     const tabTitles = {
-        'landing': 'MyExpenses',
+        'landing': 'SpendWise',
         'auth': params.mode === 'register' ? 'Create Account' : 'Sign In',
         'dashboard': 'Dashboard',
         'expenses': 'Expenses',
@@ -542,10 +570,10 @@ function navigate(viewName, params = {}) {
         'settings': 'Settings'
     };
     if (navTitleEl) {
-        navTitleEl.textContent = tabTitles[viewName] || 'MyExpenses';
+        navTitleEl.textContent = tabTitles[viewName] || 'SpendWise';
     }
     if (navSubEl) {
-        navSubEl.textContent = viewName === 'landing' ? 'Track. Plan. Save.' : 'MyExpenses';
+        navSubEl.textContent = viewName === 'landing' ? 'Track. Guard. Grow.' : 'SpendWise';
     }
 
     document.querySelectorAll('.app-view').forEach(view => {
@@ -1054,6 +1082,8 @@ async function handleCreateCustomCategory(e) {
     renderCategoryDropdowns();
     renderCustomCategoriesManager();
     renderCategoryLimitsInputs();
+    renderCreditCardsDropdown();
+    renderCreditCardsSummary();
     updateBudgetsUI();
     if (state.activeView === 'dashboard') renderDashboard();
 
@@ -1103,6 +1133,8 @@ async function handleDeleteCustomCategory(id) {
     renderCategoryDropdowns();
     renderCustomCategoriesManager();
     renderCategoryLimitsInputs();
+    renderCreditCardsDropdown();
+    renderCreditCardsSummary();
     updateBudgetsUI();
     if (state.activeView === 'dashboard') renderDashboard();
 
@@ -1274,6 +1306,16 @@ function setupUserDataListeners(uid) {
             state.goal = { ...state.goal, ...val };
             persistLocalData(STORAGE_KEYS.GOAL, state.goal);
             if (state.activeView === 'dashboard') renderDashboard();
+        }
+    });
+
+    db.ref(`users/${uid}/creditCards`).on('value', snapshot => {
+        const val = snapshot.val();
+        if (Array.isArray(val)) {
+            state.creditCards = val;
+            persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
+            renderCreditCardsDropdown();
+            renderCreditCardsSummary();
         }
     });
 
@@ -1661,6 +1703,7 @@ function renderDashboard() {
     renderOnboardingChecklist();
     renderCategoryBudgets(categoryMonthTotals);
     renderSubscriptions();
+    renderCreditCardsSummary();
     renderWishlist();
     calculateLatteFactor();
     updateGreeting();
@@ -2380,6 +2423,261 @@ function deleteWishlistItem(id) {
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
         db.ref(`users/${state.user.uid}/wishlist/${id}`).remove()
             .catch(err => console.warn("Cloud wishlist delete failed:", err));
+    }
+}
+
+// ==========================================
+// Multi-Card Credit Card & Bill Engine
+// ==========================================
+function adjustCreditCardBalance(cardId, delta) {
+    if (!delta || isNaN(delta)) return;
+    if (!state.netWorth) state.netWorth = {};
+
+    if (Array.isArray(state.creditCards) && state.creditCards.length > 0) {
+        const card = state.creditCards.find(c => c.id === cardId) || state.creditCards[0];
+        if (card) {
+            card.balance = Math.max(0, Math.round(((Number(card.balance) || 0) + delta) * 100) / 100);
+            persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
+        }
+        state.netWorth.cards = state.creditCards.reduce((sum, c) => sum + (Number(c.balance) || 0), 0);
+    } else {
+        state.netWorth.cards = Math.max(0, Math.round(((Number(state.netWorth.cards) || 0) + delta) * 100) / 100);
+    }
+
+    persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
+    updateNetWorthDisplay();
+    renderCreditCardsDropdown();
+    renderCreditCardsSummary();
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            db.ref(`users/${state.user.uid}/creditCards`).set(state.creditCards || []);
+            db.ref(`users/${state.user.uid}/net_worth`).update({ cards: state.netWorth.cards });
+        } catch (e) {}
+    }
+}
+
+function toggleExpenseCardSelector() {
+    const isCC = document.getElementById('pay-credit-card')?.checked;
+    const group = document.getElementById('expense-card-select-group');
+    if (group) {
+        group.classList.toggle('d-none', !isCC);
+    }
+}
+
+function renderCreditCardsDropdown() {
+    const select = document.getElementById('expense-card-id');
+    if (!select) return;
+
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+    const cards = state.creditCards || [];
+
+    if (cards.length === 0) {
+        select.innerHTML = `<option value="generic_cc">💳 Default Credit Card (Add named card via + Add Card)</option>`;
+        return;
+    }
+
+    const prevVal = select.value;
+    select.innerHTML = cards.map(c => {
+        const due = Number(c.balance) || 0;
+        return `<option value="${escapeHtml(c.id)}">💳 ${escapeHtml(c.name)} (Due: ${sym}${due.toLocaleString(loc)})</option>`;
+    }).join('');
+    if (prevVal && cards.some(c => c.id === prevVal)) {
+        select.value = prevVal;
+    }
+}
+
+function renderCreditCardsSummary() {
+    const container = document.getElementById('dash-credit-cards-list');
+    const totalEl = document.getElementById('dash-cc-total-due');
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+
+    const cards = state.creditCards || [];
+    const totalDue = cards.length > 0
+        ? cards.reduce((sum, c) => sum + (Number(c.balance) || 0), 0)
+        : (Number(state.netWorth?.cards) || 0);
+
+    if (totalEl) totalEl.textContent = `${sym}${totalDue.toLocaleString(loc, { maximumFractionDigits: 2 })}`;
+    if (!container) return;
+
+    if (cards.length === 0) {
+        container.innerHTML = `
+            <div class="col-12 text-center text-muted py-2 small">
+                No credit cards added yet. Tap <strong>+ Add Card</strong> to track multiple card bills automatically.
+            </div>
+        `;
+        return;
+    }
+
+    container.innerHTML = cards.map(c => {
+        const due = Number(c.balance) || 0;
+        return `
+            <div class="col-12 col-md-6">
+                <div class="p-2 px-3 border rounded-3 bg-body-tertiary d-flex justify-content-between align-items-center gap-2">
+                    <div class="min-w-0">
+                        <div class="fw-bold small text-truncate">💳 ${escapeHtml(c.name)}</div>
+                        <div class="text-muted" style="font-size: 0.72rem;">
+                            Bill Due: <strong class="${due > 0 ? 'text-danger' : 'text-success'}">${sym}${due.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong>
+                        </div>
+                    </div>
+                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                        <button type="button" class="btn btn-sm btn-outline-success py-0 px-2 rounded-pill" style="font-size: 0.72rem;"
+                            onclick="openPayCardBillModal('${escapeHtml(c.id)}')" ${due <= 0 ? 'disabled' : ''}>
+                            Pay Bill
+                        </button>
+                        <button type="button" class="btn btn-sm btn-link text-danger p-0 px-1" onclick="deleteCreditCard('${escapeHtml(c.id)}')" title="Remove card">
+                            <i class="bi bi-trash" style="font-size: 0.8rem;"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+}
+
+function openAddCreditCardModal() {
+    const modalEl = document.getElementById('addCreditCardModal');
+    if (!modalEl) return;
+    const nameInput = document.getElementById('cc-card-name');
+    const balInput = document.getElementById('cc-card-balance');
+    if (nameInput) nameInput.value = '';
+    if (balInput) balInput.value = '';
+
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        setTimeout(() => { if (nameInput) nameInput.focus(); }, 250);
+    }
+}
+
+async function handleSaveCreditCard(e) {
+    e.preventDefault();
+    const nameEl = document.getElementById('cc-card-name');
+    const balEl = document.getElementById('cc-card-balance');
+    const name = nameEl ? nameEl.value.trim() : '';
+    const balance = Math.max(0, parseFloat(balEl ? balEl.value : '0') || 0);
+    if (!name) return;
+
+    const newCard = {
+        id: 'cc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+        name,
+        balance
+    };
+    if (!Array.isArray(state.creditCards)) state.creditCards = [];
+    state.creditCards.push(newCard);
+    persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
+
+    if (!state.netWorth) state.netWorth = {};
+    state.netWorth.cards = state.creditCards.reduce((sum, c) => sum + (Number(c.balance) || 0), 0);
+    persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
+
+    renderCreditCardsDropdown();
+    renderCreditCardsSummary();
+    updateNetWorthDisplay();
+
+    // Auto-select the newly created card in Add Expense
+    const cardSel = document.getElementById('expense-card-id');
+    if (cardSel) cardSel.value = newCard.id;
+
+    const modalEl = document.getElementById('addCreditCardModal');
+    if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+    }
+
+    showToast(`Added card: ${name}`, "success");
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}/creditCards`).set(state.creditCards);
+            await db.ref(`users/${state.user.uid}/net_worth`).update({ cards: state.netWorth.cards });
+        } catch (err) {}
+    }
+}
+
+async function deleteCreditCard(id) {
+    if (!confirm("Remove this credit card? Existing expense history will remain.")) return;
+    state.creditCards = (state.creditCards || []).filter(c => c.id !== id);
+    persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
+
+    if (state.netWorth) {
+        state.netWorth.cards = state.creditCards.reduce((sum, c) => sum + (Number(c.balance) || 0), 0);
+        persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
+    }
+
+    renderCreditCardsDropdown();
+    renderCreditCardsSummary();
+    updateNetWorthDisplay();
+    showToast("Credit card removed.", "info");
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}/creditCards`).set(state.creditCards);
+            await db.ref(`users/${state.user.uid}/net_worth`).update({ cards: state.netWorth.cards });
+        } catch (err) {}
+    }
+}
+
+function openPayCardBillModal(cardId) {
+    const card = (state.creditCards || []).find(c => c.id === cardId);
+    if (!card) return;
+    const modalEl = document.getElementById('payCardBillModal');
+    if (!modalEl) return;
+
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+    document.getElementById('pay-cc-card-id').value = card.id;
+    document.getElementById('pay-cc-card-title').textContent = `💳 ${card.name}`;
+    document.getElementById('pay-cc-current-due').textContent = `${sym}${(Number(card.balance) || 0).toLocaleString(loc, { maximumFractionDigits: 2 })}`;
+    document.getElementById('pay-cc-amount').value = Number(card.balance) || 0;
+
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+
+async function handlePayCardBill(e) {
+    e.preventDefault();
+    const cardId = document.getElementById('pay-cc-card-id').value;
+    const paidAmount = parseFloat(document.getElementById('pay-cc-amount').value) || 0;
+    const deductCash = document.getElementById('pay-cc-deduct-cash')?.checked;
+
+    const card = (state.creditCards || []).find(c => c.id === cardId);
+    if (!card || paidAmount <= 0) return;
+
+    card.balance = Math.max(0, Math.round(((Number(card.balance) || 0) - paidAmount) * 100) / 100);
+    persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
+
+    if (!state.netWorth) state.netWorth = {};
+    state.netWorth.cards = state.creditCards.reduce((sum, c) => sum + (Number(c.balance) || 0), 0);
+    if (deductCash && (Number(state.netWorth.cash) || 0) > 0) {
+        state.netWorth.cash = Math.max(0, Math.round(((Number(state.netWorth.cash) || 0) - paidAmount) * 100) / 100);
+    }
+    persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
+
+    renderCreditCardsDropdown();
+    renderCreditCardsSummary();
+    updateNetWorthDisplay();
+    if (state.activeView === 'dashboard') renderDashboard();
+
+    const modalEl = document.getElementById('payCardBillModal');
+    if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+    }
+
+    const sym = getCurrencySymbol();
+    showToast(`Paid ${sym}${paidAmount.toLocaleString(getCurrencyLocale())} toward ${card.name}!`, "success");
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}/creditCards`).set(state.creditCards);
+            await db.ref(`users/${state.user.uid}/net_worth`).update({
+                cards: state.netWorth.cards,
+                cash: state.netWorth.cash
+            });
+        } catch (err) {}
     }
 }
 
@@ -4312,10 +4610,17 @@ function renderRecentExpensesTable() {
                         </div>
                         <div class="min-w-0 flex-grow-1">
                             <div class="fw-bold text-truncate small">${escapeHtml(exp.description || exp.category)}</div>
-                            <div class="text-muted text-truncate" style="font-size: 0.75rem;">
-                                ${formatDateDisplay(exp.date)} • 
-                                <span class="badge ${exp.expense_type === 'unwanted' ? 'bg-warning text-dark' : 'bg-success'}" style="font-size: 0.65rem;">${exp.expense_type}</span> • 
-                                <span>${exp.category}</span>
+                            <div class="text-muted d-flex align-items-center flex-wrap gap-1 mt-1" style="font-size: 0.72rem;">
+                                <span>${formatDateDisplay(exp.date)}</span>
+                                <span>•</span>
+                                <span class="badge ${exp.expense_type === 'unwanted' ? 'bg-warning text-dark' : 'bg-success'}" style="font-size: 0.63rem;">${exp.expense_type}</span>
+                                <span>•</span>
+                                <span>${escapeHtml(exp.category)}</span>
+                                <span>•</span>
+                                ${exp.payment_method === 'credit_card'
+                                    ? `<span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.63rem;">💳 ${escapeHtml(exp.card_name || 'Credit Card')}</span>`
+                                    : `<span class="badge bg-info-subtle text-info border border-info-subtle" style="font-size: 0.63rem;">🏦 Savings/UPI</span>`
+                                }
                             </div>
                         </div>
                     </div>
@@ -4476,6 +4781,11 @@ async function deleteSelectedExpenses() {
     }
 
     const idsToDelete = new Set(selectedExpenseIds);
+    state.expenses.filter(e => idsToDelete.has(e.id)).forEach(exp => {
+        if (exp.payment_method === 'credit_card') {
+            adjustCreditCardBalance(exp.card_id, -(Number(exp.amount) || 0));
+        }
+    });
     state.expenses = state.expenses.filter(e => !idsToDelete.has(e.id));
     persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
 
@@ -4584,10 +4894,17 @@ function renderExpensesTable() {
                         </div>
                         <div class="min-w-0 flex-grow-1">
                             <div class="fw-bold text-truncate small">${escapeHtml(exp.description || exp.category)}</div>
-                            <div class="text-muted text-truncate" style="font-size: 0.75rem;">
-                                ${formatDateDisplay(exp.date)} • 
-                                <span class="badge ${exp.expense_type === 'unwanted' ? 'bg-warning text-dark' : 'bg-success'}" style="font-size: 0.65rem;">${exp.expense_type}</span> • 
-                                <span>${exp.category}</span>
+                            <div class="text-muted d-flex align-items-center flex-wrap gap-1 mt-1" style="font-size: 0.72rem;">
+                                <span>${formatDateDisplay(exp.date)}</span>
+                                <span>•</span>
+                                <span class="badge ${exp.expense_type === 'unwanted' ? 'bg-warning text-dark' : 'bg-success'}" style="font-size: 0.63rem;">${exp.expense_type}</span>
+                                <span>•</span>
+                                <span>${escapeHtml(exp.category)}</span>
+                                <span>•</span>
+                                ${exp.payment_method === 'credit_card'
+                                    ? `<span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.63rem;">💳 ${escapeHtml(exp.card_name || 'Credit Card')}</span>`
+                                    : `<span class="badge bg-info-subtle text-info border border-info-subtle" style="font-size: 0.63rem;">🏦 Savings/UPI</span>`
+                                }
                             </div>
                         </div>
                     </div>
@@ -4625,6 +4942,10 @@ function resetExpenseForm() {
     document.getElementById('expense-date').value = new Date().toISOString().split('T')[0];
     document.getElementById('expense-form-title').innerHTML = '<i class="bi bi-plus-circle text-primary me-2"></i>Add Expense';
     document.getElementById('expense-submit-btn').textContent = 'Save Expense';
+    const paySavings = document.getElementById('pay-savings');
+    if (paySavings) paySavings.checked = true;
+    renderCreditCardsDropdown();
+    toggleExpenseCardSelector();
 }
 
 const AUTO_CATEGORY_RULES = [
@@ -4863,13 +5184,21 @@ async function executeExpenseFormSave() {
     const type = document.querySelector('input[name="expenseType"]:checked')?.value || 'wanted';
     const date = document.getElementById('expense-date').value || new Date().toISOString().split('T')[0];
     const description = document.getElementById('expense-desc').value.trim();
+    const paymentMethod = document.querySelector('input[name="paymentMethod"]:checked')?.value || 'savings';
+    const cardSelect = document.getElementById('expense-card-id');
+    const cardId = paymentMethod === 'credit_card' && cardSelect ? cardSelect.value : '';
+    const matchedCard = (state.creditCards || []).find(c => c.id === cardId);
+    const cardName = paymentMethod === 'credit_card' ? (matchedCard ? matchedCard.name : 'Credit Card') : '';
 
     const expenseData = {
         amount: amount,
         category: category,
         expense_type: type,
         date: date,
-        description: description
+        description: description,
+        payment_method: paymentMethod,
+        card_id: cardId,
+        card_name: cardName
     };
 
     await saveExpenseRecord(expenseData, editId || null);
@@ -4887,6 +5216,15 @@ function editExpense(id) {
     document.getElementById(exp.expense_type === 'unwanted' ? 'type-unwanted' : 'type-wanted').checked = true;
     document.getElementById('expense-date').value = exp.date;
     document.getElementById('expense-desc').value = exp.description || '';
+    const isCC = exp.payment_method === 'credit_card';
+    const payEl = document.getElementById(isCC ? 'pay-credit-card' : 'pay-savings');
+    if (payEl) payEl.checked = true;
+    renderCreditCardsDropdown();
+    toggleExpenseCardSelector();
+    if (isCC && exp.card_id) {
+        const cardSel = document.getElementById('expense-card-id');
+        if (cardSel) cardSel.value = exp.card_id;
+    }
     document.getElementById('expense-form-title').innerHTML = '<i class="bi bi-pencil-square text-primary me-2"></i>Edit Expense';
     document.getElementById('expense-submit-btn').textContent = 'Update Expense';
 
@@ -4989,6 +5327,7 @@ async function confirmResetAllData() {
     state.wishlist = [];
     state.netWorth = { cash: 0, stocks: 0, epf: 0, other: 0, cards: 0, personal: 0, vehicle: 0, home: 0 };
     state.customCategories = [];
+    state.creditCards = [];
 
     // Clear local storage
     persistLocalData(STORAGE_KEYS.EXPENSES, []);
@@ -4999,6 +5338,7 @@ async function confirmResetAllData() {
     persistLocalData(STORAGE_KEYS.WISHLIST, []);
     persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
     persistLocalData(STORAGE_KEYS.CUSTOM_CATEGORIES, []);
+    persistLocalData(STORAGE_KEYS.CREDIT_CARDS, []);
     localStorage.removeItem('myexpenses_offline_queue');
 
     // Cloud reset if logged in
@@ -5007,12 +5347,13 @@ async function confirmResetAllData() {
             await db.ref(`users/${state.user.uid}`).set({
                 profile: state.profile,
                 goal: state.goal,
-                netWorth: state.netWorth,
+                net_worth: state.netWorth,
                 expenses: null,
                 budgets: null,
                 subscriptions: null,
                 wishlist: null,
-                customCategories: null
+                customCategories: null,
+                creditCards: null
             });
         } catch (err) {
             console.warn("Cloud reset notice:", err);
@@ -5405,25 +5746,81 @@ async function handleUpdateBudgets(e) {
 // Data Export (CSV & JSON)
 // ==========================================
 function exportExpensesCSV() {
-    if (state.expenses.length === 0) {
-        showToast("No expenses to export.", "warning");
-        return;
+    const sym = getCurrencySymbol();
+    const lines = [];
+
+    // 1. Transactions Table
+    lines.push(["Expense ID", "Date", "Category", "Amount", "Currency", "Priority", "Payment Method", "Card Name", "Description", "Created At"].join(","));
+    let totalCsvAmount = 0;
+    (state.expenses || []).forEach(e => {
+        const amt = Number(e.amount) || 0;
+        totalCsvAmount += amt;
+        const payLabel = e.payment_method === 'credit_card' ? 'Credit Card' : 'Savings / UPI';
+        const cardName = e.payment_method === 'credit_card' ? (e.card_name || 'Credit Card') : '';
+        lines.push([
+            `"${e.id}"`,
+            `"${e.date}"`,
+            `"${(e.category || '').replace(/"/g, '""')}"`,
+            amt,
+            `"${sym}"`,
+            `"${e.expense_type || 'wanted'}"`,
+            `"${payLabel}"`,
+            `"${cardName.replace(/"/g, '""')}"`,
+            `"${(e.description || '').replace(/"/g, '""')}"`,
+            `"${e.createdAt || ''}"`
+        ].join(","));
+    });
+    lines.push(["", "", `"TOTAL"`, totalCsvAmount, `"${sym}"`, "", "", "", `"${(state.expenses || []).length} transaction(s)"`, ""].join(","));
+
+    // 2. Profile, Goal & Net Worth Snapshot
+    const nw = state.netWorth || {};
+    const totalAssets = (Number(nw.cash) || 0) + (Number(nw.stocks) || 0) + (Number(nw.epf) || 0) + (Number(nw.other) || 0);
+    const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
+    lines.push("");
+    lines.push(`"--- FINANCIAL SNAPSHOT (${sym}) ---"`);
+    lines.push(`"Account","${(state.profile.username || 'User').replace(/"/g, '""')}"`);
+    lines.push(`"Monthly Income",${Number(state.profile.monthly_income) || 0}`);
+    lines.push(`"Emergency Fund",${Number(state.profile.emergency_fund_balance) || 0}`);
+    lines.push(`"Savings Goal Target",${Number(state.goal?.target_amount) || 0}`);
+    lines.push(`"Savings Goal Months",${Number(state.goal?.target_months) || 1}`);
+    lines.push(`"Total Assets",${totalAssets}`);
+    lines.push(`"Total Debts",${totalDebts}`);
+    lines.push(`"Net Worth",${totalAssets - totalDebts}`);
+
+    // 3. Credit Cards
+    if ((state.creditCards || []).length > 0) {
+        lines.push("");
+        lines.push(`"--- CREDIT CARDS & BILLS DUE ---"`);
+        lines.push(["Card Name", "Bill Due"].join(","));
+        state.creditCards.forEach(c => {
+            lines.push([`"${(c.name || '').replace(/"/g, '""')}"`, Number(c.balance) || 0].join(","));
+        });
     }
 
-    const headers = ["Expense ID", "Date", "Category", "Amount", "Priority", "Description", "Created At"];
-    const rows = state.expenses.map(e => [
-        `"${e.id}"`,
-        `"${e.date}"`,
-        `"${e.category}"`,
-        e.amount,
-        `"${e.expense_type}"`,
-        `"${(e.description || '').replace(/"/g, '""')}"`,
-        `"${e.createdAt || ''}"`
-    ]);
+    // 4. Category Budgets
+    const budgetKeys = Object.keys(state.budgets || {});
+    if (budgetKeys.length > 0) {
+        lines.push("");
+        lines.push(`"--- CATEGORY MONTHLY LIMITS ---"`);
+        lines.push(["Category", "Monthly Limit"].join(","));
+        budgetKeys.forEach(cat => {
+            lines.push([`"${cat.replace(/"/g, '""')}"`, Number(state.budgets[cat]) || 0].join(","));
+        });
+    }
 
-    const csvContent = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
-    downloadFile(csvContent, `expenses_${new Date().toISOString().split('T')[0]}.csv`, 'text/csv');
-    showToast("CSV downloaded!", "success");
+    // 5. Subscriptions
+    if ((state.subscriptions || []).length > 0) {
+        lines.push("");
+        lines.push(`"--- RECURRING SUBSCRIPTIONS ---"`);
+        lines.push(["Name", "Category", "Amount", "Due Day"].join(","));
+        state.subscriptions.forEach(s => {
+            lines.push([`"${(s.name || '').replace(/"/g, '""')}"`, `"${(s.category || '').replace(/"/g, '""')}"`, Number(s.amount) || 0, Number(s.due_day) || 1].join(","));
+        });
+    }
+
+    const csvContent = lines.join("\n");
+    downloadFile(csvContent, `myexpenses_full_report_${new Date().toISOString().split('T')[0]}.csv`, 'text/csv');
+    showToast("Full CSV report downloaded!", "success");
 }
 
 function exportMonthlyPDF() {
@@ -5433,6 +5830,7 @@ function exportMonthlyPDF() {
     const periodLabel = `${monthNames[sel.month]} ${sel.year}`;
     const sym = getCurrencySymbol();
     const loc = getCurrencyLocale();
+    const fmt = (n) => `${sym}${(Number(n) || 0).toLocaleString(loc, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
     const monthExpenses = (state.expenses || []).filter(exp => {
         const d = new Date(exp.date);
@@ -5442,6 +5840,8 @@ function exportMonthlyPDF() {
     let totalSpent = 0;
     let needsTotal = 0;
     let wantsTotal = 0;
+    let ccSpentTotal = 0;
+    let savingsSpentTotal = 0;
     const catTotals = {};
 
     monthExpenses.forEach(exp => {
@@ -5449,87 +5849,189 @@ function exportMonthlyPDF() {
         totalSpent += amt;
         if (exp.expense_type === 'unwanted') wantsTotal += amt;
         else needsTotal += amt;
+        if (exp.payment_method === 'credit_card') ccSpentTotal += amt;
+        else savingsSpentTotal += amt;
         catTotals[exp.category] = (catTotals[exp.category] || 0) + amt;
     });
 
     const income = Number(state.profile.monthly_income) || 0;
     const netSavings = income - totalSpent;
     const savingsRate = income > 0 ? ((netSavings / income) * 100).toFixed(1) : '0.0';
+    const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
+    const runwayMonths = needsTotal > 0 ? (emergencyFund / needsTotal).toFixed(1) : (emergencyFund > 0 ? '∞' : '0.0');
 
-    const catRows = Object.entries(catTotals)
-        .sort((a, b) => b[1] - a[1])
-        .map(([cat, amt]) => {
-            const pct = totalSpent > 0 ? ((amt / totalSpent) * 100).toFixed(1) : '0.0';
-            return `<tr><td>${escapeHtml(cat)}</td><td style="text-align:right;">${pct}%</td><td style="text-align:right;font-weight:600;">${sym}${amt.toLocaleString(loc, { minimumFractionDigits: 2 })}</td></tr>`;
-        }).join('') || '<tr><td colspan="3" style="text-align:center;color:#64748b;">No expenses recorded for this month.</td></tr>';
+    // Net Worth & Goal
+    const nw = state.netWorth || {};
+    const totalAssets = (Number(nw.cash) || 0) + (Number(nw.stocks) || 0) + (Number(nw.epf) || 0) + (Number(nw.other) || 0);
+    const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
+    const netWorth = totalAssets - totalDebts;
+    const goalTarget = Number(state.goal?.target_amount) || 0;
+    const goalMonths = Number(state.goal?.target_months) || 1;
 
-    const txRows = monthExpenses.map(exp => `
-        <tr>
+    // Categories + Budget Limits
+    const allCatNames = new Set([...Object.keys(catTotals), ...Object.keys(state.budgets || {})]);
+    const catRows = Array.from(allCatNames)
+        .map(cat => ({ cat, spent: catTotals[cat] || 0, limit: Number((state.budgets || {})[cat]) || 0 }))
+        .sort((a, b) => b.spent - a.spent || b.limit - a.limit)
+        .map(({ cat, spent, limit }) => {
+            const pct = totalSpent > 0 ? ((spent / totalSpent) * 100).toFixed(1) : '0.0';
+            const status = limit > 0
+                ? (spent > limit ? `<span class="pill pill-danger">Over +${fmt(spent - limit)}</span>` : `<span class="pill pill-ok">Within Limit</span>`)
+                : '<span class="muted">No Limit</span>';
+            return `<tr>
+                <td>${escapeHtml(cat)}</td>
+                <td style="text-align:right;font-weight:600;">${fmt(spent)}</td>
+                <td style="text-align:right;">${limit > 0 ? fmt(limit) : '—'}</td>
+                <td style="text-align:right;">${pct}%</td>
+                <td>${status}</td>
+            </tr>`;
+        }).join('') || '<tr><td colspan="5" style="text-align:center;color:#64748b;">No category activity for this month.</td></tr>';
+
+    // Credit Cards
+    const cards = state.creditCards || [];
+    const totalCardDue = cards.length > 0
+        ? cards.reduce((s, c) => s + (Number(c.balance) || 0), 0)
+        : (Number(nw.cards) || 0);
+    const cardRows = cards.length > 0
+        ? cards.map(c => `<tr><td>💳 ${escapeHtml(c.name)}</td><td style="text-align:right;font-weight:600;color:${(Number(c.balance) || 0) > 0 ? '#dc2626' : '#059669'};">${fmt(c.balance)}</td></tr>`).join('')
+        : `<tr><td>💳 Total Credit Card Liability</td><td style="text-align:right;font-weight:600;">${fmt(totalCardDue)}</td></tr>`;
+
+    // Subscriptions & Wishlist
+    const subs = state.subscriptions || [];
+    const totalSubs = subs.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+    const subRows = subs.length > 0
+        ? subs.map(s => `<tr><td>${escapeHtml(s.name)}</td><td>${escapeHtml(s.category)}</td><td>Day ${Number(s.due_day) || 1}</td><td style="text-align:right;font-weight:600;">${fmt(s.amount)}</td></tr>`).join('')
+        : '<tr><td colspan="4" style="text-align:center;color:#64748b;">No recurring subscriptions configured.</td></tr>';
+
+    const txRows = monthExpenses.map(exp => {
+        const payText = exp.payment_method === 'credit_card'
+            ? `💳 ${escapeHtml(exp.card_name || 'Credit Card')}`
+            : '🏦 Savings / UPI';
+        return `<tr>
             <td>${escapeHtml(formatDateDisplay(exp.date))}</td>
             <td>${escapeHtml(exp.description || exp.category)}</td>
             <td>${escapeHtml(exp.category)}</td>
             <td><span class="pill ${exp.expense_type === 'unwanted' ? 'pill-warn' : 'pill-ok'}">${escapeHtml(exp.expense_type || 'wanted')}</span></td>
-            <td style="text-align:right;font-weight:600;">${sym}${(Number(exp.amount) || 0).toLocaleString(loc, { minimumFractionDigits: 2 })}</td>
-        </tr>
-    `).join('') || '<tr><td colspan="5" style="text-align:center;color:#64748b;">No transactions in this period.</td></tr>';
+            <td>${payText}</td>
+            <td style="text-align:right;font-weight:600;">${fmt(exp.amount)}</td>
+        </tr>`;
+    }).join('') || '<tr><td colspan="6" style="text-align:center;color:#64748b;">No transactions in this period.</td></tr>';
 
     const html = `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
-<title>MyExpenses Statement - ${periodLabel}</title>
+<title>SpendWise Complete Statement - ${periodLabel}</title>
 <style>
-    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 28px; font-size: 13px; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #10b981; padding-bottom: 12px; margin-bottom: 18px; }
-    .brand { font-size: 20px; font-weight: 800; color: #059669; }
-    .meta { text-align: right; color: #475569; font-size: 12px; }
-    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
-    .kpi { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; background: #f8fafc; }
-    .kpi-label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; }
-    .kpi-val { font-size: 16px; font-weight: 700; margin-top: 3px; }
-    h3 { font-size: 14px; margin: 18px 0 8px; color: #0f172a; border-left: 3px solid #10b981; padding-left: 8px; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
-    th, td { border-bottom: 1px solid #e2e8f0; padding: 7px 8px; text-align: left; }
-    th { background: #f1f5f9; font-size: 11px; text-transform: uppercase; color: #475569; }
-    .pill { padding: 2px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 24px; font-size: 12px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #10b981; padding-bottom: 10px; margin-bottom: 16px; }
+    .brand { font-size: 19px; font-weight: 800; color: #059669; }
+    .meta { text-align: right; color: #475569; font-size: 11px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 16px; }
+    .kpi { border: 1px solid #e2e8f0; border-radius: 8px; padding: 9px 10px; background: #f8fafc; }
+    .kpi-label { font-size: 10px; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; }
+    .kpi-val { font-size: 15px; font-weight: 700; margin-top: 2px; }
+    .kpi-sub { font-size: 10px; color: #64748b; margin-top: 2px; }
+    h3 { font-size: 13px; margin: 16px 0 6px; color: #0f172a; border-left: 3px solid #10b981; padding-left: 8px; }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 6px 7px; text-align: left; }
+    th { background: #f1f5f9; font-size: 10px; text-transform: uppercase; color: #475569; }
+    .pill { padding: 2px 6px; border-radius: 999px; font-size: 9.5px; font-weight: 600; }
     .pill-ok { background: #d1fae5; color: #065f46; }
     .pill-warn { background: #fef3c7; color: #92400e; }
-    .footer { margin-top: 24px; font-size: 11px; color: #94a3b8; text-align: center; }
-    @media print { body { margin: 12px; } }
+    .pill-danger { background: #fee2e2; color: #991b1b; }
+    .muted { color: #64748b; font-size: 10.5px; }
+    .footer { margin-top: 20px; font-size: 10px; color: #94a3b8; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+    @media print { body { margin: 10px; } }
 </style>
 </head>
 <body>
     <div class="header">
         <div>
-            <div class="brand">MyExpenses Financial Statement</div>
-            <div style="color:#475569;margin-top:2px;">Account: <strong>${escapeHtml(state.profile.username || 'User')}</strong></div>
+            <div class="brand">SpendWise Complete Financial Report</div>
+            <div style="color:#475569;margin-top:2px;">Account: <strong>${escapeHtml(state.profile.username || 'User')}</strong>${state.profile.email ? ` (${escapeHtml(state.profile.email)})` : ''}</div>
         </div>
         <div class="meta">
-            <div>Period: <strong>${periodLabel}</strong></div>
-            <div>Generated: ${now.toLocaleDateString()}</div>
+            <div>Statement Period: <strong>${periodLabel}</strong></div>
+            <div>Generated: ${now.toLocaleDateString()} • Currency: ${escapeHtml(sym)}</div>
         </div>
     </div>
 
     <div class="kpi-grid">
-        <div class="kpi"><div class="kpi-label">Monthly Income</div><div class="kpi-val">${sym}${income.toLocaleString(loc, { minimumFractionDigits: 2 })}</div></div>
-        <div class="kpi"><div class="kpi-label">Total Spent</div><div class="kpi-val" style="color:#dc2626;">${sym}${totalSpent.toLocaleString(loc, { minimumFractionDigits: 2 })}</div></div>
-        <div class="kpi"><div class="kpi-label">Net Savings</div><div class="kpi-val" style="color:#059669;">${sym}${netSavings.toLocaleString(loc, { minimumFractionDigits: 2 })}</div></div>
-        <div class="kpi"><div class="kpi-label">Savings Rate</div><div class="kpi-val">${savingsRate}%</div></div>
+        <div class="kpi">
+            <div class="kpi-label">Monthly Income</div>
+            <div class="kpi-val">${fmt(income)}</div>
+            <div class="kpi-sub">Goal: ${goalTarget > 0 ? `${fmt(goalTarget)} (${goalMonths} mo)` : 'Not set'}</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-label">Total Spent</div>
+            <div class="kpi-val" style="color:#dc2626;">${fmt(totalSpent)}</div>
+            <div class="kpi-sub">Needs: ${fmt(needsTotal)} • Wants: ${fmt(wantsTotal)}</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-label">Net Savings</div>
+            <div class="kpi-val" style="color:#059669;">${fmt(netSavings)}</div>
+            <div class="kpi-sub">Savings Rate: ${savingsRate}%</div>
+        </div>
+        <div class="kpi">
+            <div class="kpi-label">Net Worth &amp; Shield</div>
+            <div class="kpi-val">${fmt(netWorth)}</div>
+            <div class="kpi-sub">Runway: ${runwayMonths} mo (${fmt(emergencyFund)})</div>
+        </div>
     </div>
 
-    <h3>Category Breakdown</h3>
+    <div class="two-col">
+        <div>
+            <h3>Payment Split &amp; Credit Cards</h3>
+            <table>
+                <thead><tr><th>Account / Card</th><th style="text-align:right;">Amount / Due</th></tr></thead>
+                <tbody>
+                    <tr><td>🏦 Paid via Savings / UPI (This Month)</td><td style="text-align:right;font-weight:600;">${fmt(savingsSpentTotal)}</td></tr>
+                    <tr><td>💳 Paid via Credit Card (This Month)</td><td style="text-align:right;font-weight:600;">${fmt(ccSpentTotal)}</td></tr>
+                    ${cardRows}
+                </tbody>
+            </table>
+        </div>
+        <div>
+            <h3>Net Worth Breakdown</h3>
+            <table>
+                <thead><tr><th>Assets &amp; Liabilities</th><th style="text-align:right;">Balance</th></tr></thead>
+                <tbody>
+                    <tr><td>Cash &amp; Bank Balance</td><td style="text-align:right;">${fmt(nw.cash)}</td></tr>
+                    <tr><td>Stocks, Mutual Funds &amp; Gold</td><td style="text-align:right;">${fmt(nw.stocks)}</td></tr>
+                    <tr><td>EPF / PPF / Retirement + Other</td><td style="text-align:right;">${fmt((Number(nw.epf) || 0) + (Number(nw.other) || 0))}</td></tr>
+                    <tr><td>Total Debts (Cards + Loans)</td><td style="text-align:right;color:#dc2626;">-${fmt(totalDebts)}</td></tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <h3>Category Spending &amp; Budget Limits</h3>
     <table>
-        <thead><tr><th>Category</th><th style="text-align:right;">Share</th><th style="text-align:right;">Amount</th></tr></thead>
+        <thead><tr><th>Category</th><th style="text-align:right;">Spent</th><th style="text-align:right;">Monthly Limit</th><th style="text-align:right;">Share</th><th>Status</th></tr></thead>
         <tbody>${catRows}</tbody>
+    </table>
+
+    <h3>Recurring Subscriptions (Total: ${fmt(totalSubs)}/mo)</h3>
+    <table>
+        <thead><tr><th>Subscription</th><th>Category</th><th>Due Day</th><th style="text-align:right;">Amount</th></tr></thead>
+        <tbody>${subRows}</tbody>
     </table>
 
     <h3>Transactions (${monthExpenses.length})</h3>
     <table>
-        <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Type</th><th style="text-align:right;">Amount</th></tr></thead>
+        <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Type</th><th>Paid From</th><th style="text-align:right;">Amount</th></tr></thead>
         <tbody>${txRows}</tbody>
+        <tfoot>
+            <tr style="background:#f8fafc;font-weight:700;border-top:2px solid #cbd5e1;">
+                <td colspan="5" style="text-align:right;">Total Transactions (${monthExpenses.length}):</td>
+                <td style="text-align:right;color:#dc2626;">${fmt(totalSpent)}</td>
+            </tr>
+        </tfoot>
     </table>
 
-    <div class="footer">Generated by MyExpenses Personal Finance Manager</div>
+    <div class="footer">Generated by SpendWise Personal Finance Manager • Saved by Impulse Control: ${fmt(state.profile.saved_by_control)}</div>
 </body>
 </html>`;
 
@@ -5556,7 +6058,7 @@ function exportMonthlyPDF() {
             }, 1500);
         }, 250);
     };
-    showToast(`Preparing ${periodLabel} PDF statement...`, "info");
+    showToast(`Preparing ${periodLabel} complete PDF statement...`, "info");
 }
 
 function exportExpensesJSON() {
@@ -5566,6 +6068,7 @@ function exportExpensesJSON() {
         savingsGoal: state.goal,
         categoryBudgets: state.budgets,
         customCategories: state.customCategories || [],
+        creditCards: state.creditCards || [],
         subscriptions: state.subscriptions,
         netWorth: state.netWorth,
         wishlist: state.wishlist,
@@ -5619,6 +6122,12 @@ function handleImportJSON(event) {
             if (Array.isArray(data.customCategories)) {
                 state.customCategories = data.customCategories;
                 persistLocalData(STORAGE_KEYS.CUSTOM_CATEGORIES, state.customCategories);
+            }
+            if (Array.isArray(data.creditCards)) {
+                state.creditCards = data.creditCards;
+                persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
+                renderCreditCardsDropdown();
+                renderCreditCardsSummary();
             }
             if (Array.isArray(data.subscriptions)) {
                 state.subscriptions = data.subscriptions;
@@ -5699,7 +6208,6 @@ function escapeHtml(text) {
 document.addEventListener('DOMContentLoaded', () => {
     initTheme();
     initNetworkListeners();
-    initMobileSwipeNavigation();
     initMobilePullToRefresh();
     initSwipeToDeleteRows();
     loadAllLocalData();
@@ -5711,6 +6219,8 @@ document.addEventListener('DOMContentLoaded', () => {
     renderCategoryDropdowns();
     renderCustomCategoriesManager();
     renderCategoryLimitsInputs();
+    renderCreditCardsDropdown();
+    renderCreditCardsSummary();
     updateBudgetsUI();
     initGeminiSettingsUI();
     renderAiStatusBanner();
@@ -5792,47 +6302,6 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 });
-
-// ==========================================
-// Native Mobile Swipe Tab Navigation
-// ==========================================
-function initMobileSwipeNavigation() {
-    let touchStartX = 0;
-    let touchStartY = 0;
-    let ignoreSwipe = false;
-    const mobileTabOrder = ['dashboard', 'expenses', 'reports', 'ai', 'settings'];
-
-    document.addEventListener('touchstart', (e) => {
-        if (window.innerWidth >= 992 || e.touches.length !== 1) {
-            ignoreSwipe = true;
-            return;
-        }
-        const target = e.target;
-        if (target && target.closest && target.closest('.chips-scroll-container, .nav-scroller, .modal, canvas, input, select, textarea, .table-responsive, .tx-item[data-exp-id]')) {
-            ignoreSwipe = true;
-            return;
-        }
-        ignoreSwipe = false;
-        touchStartX = e.touches[0].clientX;
-        touchStartY = e.touches[0].clientY;
-    }, { passive: true });
-
-    document.addEventListener('touchend', (e) => {
-        if (ignoreSwipe || window.innerWidth >= 992 || !e.changedTouches.length) return;
-        const dx = e.changedTouches[0].clientX - touchStartX;
-        const dy = e.changedTouches[0].clientY - touchStartY;
-
-        if (Math.abs(dx) > 75 && Math.abs(dy) < 55) {
-            const idx = mobileTabOrder.indexOf(state.activeView);
-            if (idx === -1) return;
-            if (dx < 0 && idx < mobileTabOrder.length - 1) {
-                navigate(mobileTabOrder[idx + 1]);
-            } else if (dx > 0 && idx > 0) {
-                navigate(mobileTabOrder[idx - 1]);
-            }
-        }
-    }, { passive: true });
-}
 
 // ==========================================
 // Native Mobile Pull-to-Refresh

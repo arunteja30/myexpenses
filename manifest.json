@@ -1,6 +1,6 @@
 {
-    "name": "Smart Expense Manager",
-    "short_name": "ExpenseManager",
+    "name": "SpendWise",
+    "short_name": "SpendWise",
     "description": "Smart personal & family expense tracking and savings management app",
     "start_url": "./index.html",
     "display": "standalone",
