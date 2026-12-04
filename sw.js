@@ -2,7 +2,7 @@
  * Service Worker for Smart Expense Manager (Static PWA)
  */
 
-const CACHE_NAME = 'expense-manager-static-v108';
+const CACHE_NAME = 'expense-manager-static-v109';
 
 const STATIC_ASSETS = [
     './',
@@ -11,6 +11,8 @@ const STATIC_ASSETS = [
     'manifest.json',
     'static/css/style.css',
     'static/js/app.js',
+    'static/js/core/utils.js',
+    'static/js/core/state.js',
     'static/icons/icon-72x72.png',
     'static/icons/icon-96x96.png',
     'static/icons/icon-128x128.png',

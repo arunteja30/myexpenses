@@ -1,95 +1,28 @@
 /**
- * Smart Expense Manager - Static Client App
+ * Smart Expense Manager - Static Client App (ES Module Entry)
  * Powered by Firebase Realtime Database & Firebase Auth
- * Enhanced with Mobile-First UX, 50/30/20 Analyzer, 48-Hour Wishlist, Emergency Runway & Net Worth
  */
+import {
+    parseLocalDate,
+    escapeHtml,
+    getDueDaysInfo,
+    computeFamilySettlements
+} from './core/utils.js';
 
-// 1. Firebase Configuration
-const firebaseConfig = {
-    apiKey: "AIzaSyD7Hn3802C2S2TWchEJkUcJvCh_QxRWobs",
-    authDomain: "myexpenses-6e185.firebaseapp.com",
-    databaseURL: "https://myexpenses-6e185-default-rtdb.asia-southeast1.firebasedatabase.app",
-    projectId: "myexpenses-6e185",
-    storageBucket: "myexpenses-6e185.firebasestorage.app",
-    messagingSenderId: "976505529382",
-    appId: "1:976505529382:web:8595b4ed5a588c334932e7"
-};
-
-// Initialize Firebase
-let firebaseApp, auth, db;
-let isFirebaseReady = false;
-
-try {
-    firebaseApp = firebase.initializeApp(firebaseConfig);
-    auth = firebase.auth();
-    db = firebase.database();
-    isFirebaseReady = true;
-    console.log("✅ Firebase initialized successfully.");
-} catch (e) {
-    console.error("Firebase init failed:", e);
-}
-
-// 2. Application State
-const state = {
-    user: null,
-    profile: {
-        username: "Guest",
-        email: "",
-        currency: "₹",
-        monthly_income: 0,
-        emergency_fund_balance: 0,
-        saved_by_control: 0
-    },
-    goal: {
-        target_amount: 0,
-        target_months: 1
-    },
-    budgets: {},
-    netWorth: {
-        cash: 0,
-        stocks: 0,
-        epf: 0,
-        other: 0,
-        cards: 0,
-        personal: 0,
-        vehicle: 0,
-        home: 0
-    },
-    subscriptions: [],
-    wishlist: [],
-    customCategories: [],
-    creditCards: [],
-    incomes: [],
-    expenses: [],
-    workspaceMode: "personal",
-    family: {
-        id: null,
-        name: "",
-        inviteCode: "",
-        owner: "",
-        members: {},
-        expenses: [],
-        budgets: {}
-    },
-    activeView: "landing",
-    authMode: "login",
-    activeAdvisorTab: "503020",
-    selectedMonth: {
-        month: new Date().getMonth(),
-        year: new Date().getFullYear()
-    },
-    reportsChart: null,
-    filter: {
-        category: "",
-        type: "",
-        search: "",
-        dateRange: "all",
-        dateFrom: "",
-        dateTo: ""
-    },
-    guardrail_enabled: true,
-    pendingExpense: null
-};
+import {
+    firebaseApp,
+    auth,
+    db,
+    isFirebaseReady,
+    state,
+    STORAGE_KEYS,
+    getOrCreateGuestUser,
+    loadAllLocalData,
+    persistLocalData,
+    isFamilyMode,
+    getActiveExpenses,
+    getActiveBudgets
+} from './core/state.js';
 
 // ==========================================
 // PWA & Service Worker Registration
@@ -152,138 +85,7 @@ function triggerHaptic(ms = 10) {
     }
 }
 
-// ==========================================
-// Local-First Storage & Data Persistence Engine
-// ==========================================
-const STORAGE_KEYS = {
-    EXPENSES: 'myexpenses_data_expenses',
-    PROFILE: 'myexpenses_data_profile',
-    GOAL: 'myexpenses_data_goal',
-    BUDGETS: 'myexpenses_data_budgets',
-    SUBSCRIPTIONS: 'myexpenses_data_subscriptions',
-    WISHLIST: 'myexpenses_data_wishlist',
-    NET_WORTH: 'myexpenses_data_networth',
-    GUEST_USER: 'myexpenses_guest_user',
-    GEMINI_KEY: 'myexpenses_gemini_key',
-    GEMINI_MODEL: 'myexpenses_gemini_model',
-    CUSTOM_CATEGORIES: 'myexpenses_data_custom_categories',
-    CREDIT_CARDS: 'myexpenses_data_credit_cards',
-    INCOMES: 'spendwise_data_incomes',
-    FAMILY: 'spendwise_data_family',
-    WORKSPACE_MODE: 'spendwise_workspace_mode',
-    VISITED: 'myexpenses_visited'
-};
-
-function getOrCreateGuestUser() {
-    let guest = null;
-    try {
-        guest = JSON.parse(localStorage.getItem(STORAGE_KEYS.GUEST_USER));
-    } catch (e) { }
-
-    if (!guest || !guest.uid) {
-        guest = {
-            uid: 'guest_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6),
-            email: 'guest@device.local',
-            displayName: 'Guest User',
-            isGuest: true
-        };
-        try {
-            localStorage.setItem(STORAGE_KEYS.GUEST_USER, JSON.stringify(guest));
-        } catch (e) { }
-    }
-    return guest;
-}
-
-function loadAllLocalData() {
-    try {
-        if (!state.user) {
-            state.user = getOrCreateGuestUser();
-        }
-
-        const storedExpenses = JSON.parse(localStorage.getItem(STORAGE_KEYS.EXPENSES));
-        if (Array.isArray(storedExpenses)) {
-            state.expenses = storedExpenses;
-        }
-
-        const storedProfile = JSON.parse(localStorage.getItem(STORAGE_KEYS.PROFILE));
-        if (storedProfile) {
-            state.profile = { ...state.profile, ...storedProfile };
-        }
-
-        const storedGoal = JSON.parse(localStorage.getItem(STORAGE_KEYS.GOAL));
-        if (storedGoal) {
-            state.goal = { ...state.goal, ...storedGoal };
-        }
-
-        const storedBudgets = JSON.parse(localStorage.getItem(STORAGE_KEYS.BUDGETS));
-        if (storedBudgets) {
-            state.budgets = { ...state.budgets, ...storedBudgets };
-        }
-
-        const storedSubs = JSON.parse(localStorage.getItem(STORAGE_KEYS.SUBSCRIPTIONS));
-        if (Array.isArray(storedSubs)) {
-            state.subscriptions = storedSubs;
-        }
-
-        const storedWishlist = JSON.parse(localStorage.getItem(STORAGE_KEYS.WISHLIST));
-        if (Array.isArray(storedWishlist)) {
-            state.wishlist = storedWishlist;
-        }
-
-        const storedNetWorth = JSON.parse(localStorage.getItem(STORAGE_KEYS.NET_WORTH));
-        if (storedNetWorth) {
-            state.netWorth = { ...state.netWorth, ...storedNetWorth };
-        }
-
-        const storedCustomCats = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOM_CATEGORIES));
-        if (Array.isArray(storedCustomCats)) {
-            state.customCategories = storedCustomCats;
-        }
-
-        const storedCards = JSON.parse(localStorage.getItem(STORAGE_KEYS.CREDIT_CARDS));
-        if (Array.isArray(storedCards)) {
-            state.creditCards = storedCards;
-        }
-
-        const storedIncomes = JSON.parse(localStorage.getItem(STORAGE_KEYS.INCOMES));
-        if (Array.isArray(storedIncomes)) {
-            state.incomes = storedIncomes;
-        }
-
-        const storedFamily = JSON.parse(localStorage.getItem(STORAGE_KEYS.FAMILY));
-        if (storedFamily && storedFamily.id) {
-            state.family = { ...state.family, ...storedFamily };
-        }
-
-        const storedMode = localStorage.getItem(STORAGE_KEYS.WORKSPACE_MODE);
-        if (storedMode === 'family' && state.family && state.family.id) {
-            state.workspaceMode = 'family';
-        }
-    } catch (e) {
-        console.warn("Failed loading from localStorage:", e);
-    }
-}
-
-function persistLocalData(key, data) {
-    try {
-        localStorage.setItem(key, JSON.stringify(data));
-    } catch (e) {
-        console.warn("Failed saving to localStorage key", key, e);
-    }
-}
-
 // Core Unified Expense Persistence (Local First + Cloud Sync)
-function isFamilyMode() {
-    return state.workspaceMode === 'family' && Boolean(state.family && state.family.id);
-}
-
-function getActiveExpenses() {
-    return isFamilyMode() ? (state.family.expenses || []) : (state.expenses || []);
-}
-
-function getActiveBudgets() {
-    return isFamilyMode() ? (state.family.budgets || {}) : (state.budgets || {});
-}
 
 let activeFamilyListenerRef = null;
 
@@ -404,55 +206,6 @@ function selectAllSplitMembers(checked = true) {
         cb.checked = !!checked;
     });
     updateFamilySplitPreview();
-}
-
-function computeFamilySettlements(expenses, memberUids) {
-    const net = {};
-    (memberUids || []).forEach(uid => { net[uid] = 0; });
-
-    (expenses || []).forEach(exp => {
-        const amt = Number(exp.amount) || 0;
-        if (amt <= 0) return;
-        const payer = exp.paidByUid || exp.addedByUid || memberUids[0];
-        if (!payer) return;
-        if (net[payer] === undefined) net[payer] = 0;
-
-        let splitList = Array.isArray(exp.splitWithUids) && exp.splitWithUids.length > 0
-            ? exp.splitWithUids.filter(u => memberUids.includes(u) || net[u] !== undefined)
-            : memberUids;
-        if (splitList.length === 0) splitList = memberUids;
-
-        net[payer] += amt;
-        const share = amt / splitList.length;
-        splitList.forEach(u => {
-            if (net[u] === undefined) net[u] = 0;
-            net[u] -= share;
-        });
-    });
-
-    const debtors = [];
-    const creditors = [];
-    Object.entries(net).forEach(([uid, bal]) => {
-        if (bal < -0.5) debtors.push({ uid, amt: -bal });
-        else if (bal > 0.5) creditors.push({ uid, amt: bal });
-    });
-    debtors.sort((a, b) => b.amt - a.amt);
-    creditors.sort((a, b) => b.amt - a.amt);
-
-    const settlements = [];
-    let i = 0, j = 0;
-    while (i < debtors.length && j < creditors.length) {
-        const pay = Math.min(debtors[i].amt, creditors[j].amt);
-        if (pay >= 1) {
-            settlements.push({ from: debtors[i].uid, to: creditors[j].uid, amount: Math.round(pay * 100) / 100 });
-        }
-        debtors[i].amt -= pay;
-        creditors[j].amt -= pay;
-        if (debtors[i].amt < 0.5) i++;
-        if (creditors[j].amt < 0.5) j++;
-    }
-
-    return { net, settlements };
 }
 
 function renderFamilySplitSummary() {
@@ -878,14 +631,6 @@ async function deleteExpenseRecord(id) {
             console.warn("Cloud delete failed:", err);
         }
     }
-}
-
-function parseLocalDate(dateStr) {
-    if (!dateStr) return new Date(NaN);
-    if (dateStr instanceof Date) return dateStr;
-    const m = String(dateStr).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-    if (m) return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-    return new Date(dateStr);
 }
 
 function getMonthlyLoggedIncome(month, year) {
@@ -3265,46 +3010,6 @@ function renderCreditCardsDropdown() {
     if (prevVal && cards.some(c => c.id === prevVal)) {
         select.value = prevVal;
     }
-}
-
-function getDueDaysInfo(dueDay) {
-    const dayNum = parseInt(dueDay, 10);
-    if (!dayNum || dayNum < 1 || dayNum > 31) return null;
-
-    const now = new Date();
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-    let targetDate = new Date(now.getFullYear(), now.getMonth(), Math.min(dayNum, daysInThisMonth));
-
-    if (targetDate < today) {
-        const nextMonth = now.getMonth() + 1;
-        const nextYear = now.getFullYear() + (nextMonth > 11 ? 1 : 0);
-        const normMonth = nextMonth % 12;
-        const daysInNextMonth = new Date(nextYear, normMonth + 1, 0).getDate();
-        targetDate = new Date(nextYear, normMonth, Math.min(dayNum, daysInNextMonth));
-    }
-
-    const daysUntil = Math.round((targetDate - today) / (1000 * 60 * 60 * 24));
-    let label = `Due in ${daysUntil}d`;
-    let badgeClass = 'bg-secondary-subtle text-secondary';
-    if (daysUntil === 0) {
-        label = 'Due Today!';
-        badgeClass = 'bg-danger text-white';
-    } else if (daysUntil === 1) {
-        label = 'Due Tomorrow';
-        badgeClass = 'bg-danger text-white';
-    } else if (daysUntil <= 5) {
-        label = `Due in ${daysUntil} days`;
-        badgeClass = 'bg-warning text-dark';
-    }
-
-    return {
-        daysUntil,
-        dueDay: dayNum,
-        label,
-        badgeClass,
-        isUrgent: daysUntil <= 5
-    };
 }
 
 function renderCreditCardsSummary() {
@@ -7888,17 +7593,6 @@ function formatDateDisplay(dateStr) {
     return dateStr;
 }
 
-function escapeHtml(text) {
-    if (text === null || text === undefined) return '';
-    return String(text).replace(/[&<>"']/g, ch => ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;'
-    }[ch]));
-}
-
 // ==========================================
 // Initialization on Page Load
 // ==========================================
@@ -8725,3 +8419,38 @@ async function unlockWithBiometrics(silent = false) {
         }
     }
 }
+
+// Expose inline HTML event handlers globally for ES module compatibility
+Object.assign(window, {
+    adjustAmount, applyCustomDateRange, applyFilters, askAiQuestion,
+    autoDetectCategoryFromDesc, backspacePinDigit, calculateLatteFactor,
+    captureReceiptFromCamera, clearAiChat, closeMobileDrawer,
+    confirmDeleteAccount, confirmOverrideAndSaveExpense, confirmResetAllData,
+    copyFamilyInviteCode, deleteSelectedExpenses, disableAppPin,
+    dismissMobileGestureTip, dismissOnboardingCard, divertPendingExpenseToWishlist,
+    exportExpensesCSV, exportExpensesJSON, exportMonthlyPDF, forgotPassword,
+    handleAuthSubmit, handleCategorySelectChange, handleCreateCustomCategory,
+    handleCreateFamily, handleCurrencyChange, handleCustomEmojiInput,
+    handleDashboardMonthPicker, handleFamilyWorkspaceClick, handleImportJSON,
+    handleJoinFamily, handlePayCardBill, handleQuickEmergencySave,
+    handleReceiptScan, handleRemoveGeminiKey, handleSaveAppPin,
+    handleSaveCreditCard, handleSaveExpense, handleSaveGeminiKey,
+    handleSaveNetWorth, handleSaveSubscription, handleSaveWishlist,
+    handleSimLiveChange, handleSimPriceInput, handleSimRangeChange,
+    handleUpdateBudgets, handleUpdateGoal, handleUpdateProfile,
+    handleVerifyPasswordAndClear, leaveFamilyGroup, lockAppNow, logoutUser,
+    navigate, openAddCategoryModal, openAddCreditCardModal,
+    openAiPageWithQuestion, openClearExpensesModal, openReceiptCameraModal,
+    openSetPinModal, pressPinDigit, promptInstallApp, quickAddExpense,
+    renderReportsChart, requestCameraAccess, resetDashboardMonth, resetFilters,
+    runAiSpendingAudit, searchFromTopBar, selectAllSplitMembers,
+    selectCategoryEmoji, setDateRangeFilter, setLattePreset, setSimPrice,
+    setWorkspaceMode, showAddSubscriptionModal, showAddWishlistModal,
+    showNetWorthModal, showQuickEmergencyModal, stopReceiptCameraStream,
+    submitAiQuery, switchAdvisorTab, switchAiStudioMode, switchAuthMode,
+    switchSettingsTab, toggleBiometricLock, toggleExpenseCardSelector,
+    toggleExpenseFilters, toggleGuardrailSetting, toggleKeyVisibility,
+    togglePrivacyMode, toggleSelectAllExpenses, toggleTheme, toggleTxEntryMode,
+    toggleWorkspaceMode, triggerImportJSON, unlockWithBiometrics,
+    updateFamilySplitPreview
+});
