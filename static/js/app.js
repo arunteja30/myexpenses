@@ -209,26 +209,64 @@ function selectAllSplitMembers(checked = true) {
 }
 
 function renderFamilySplitSummary() {
-    const card = document.getElementById('family-split-card');
     const container = document.getElementById('family-split-summary');
-    if (!card || !container) return;
+    const breakdownBox = document.getElementById('family-member-breakdown');
+    if (!container) return;
 
     if (!isFamilyMode()) {
-        card.classList.add('d-none');
+        container.innerHTML = `<div class="text-muted">Switch to Family Workspace to view split settlements.</div>`;
+        if (breakdownBox) breakdownBox.innerHTML = '';
         return;
     }
-    card.classList.remove('d-none');
 
     const membersObj = state.family?.members || {};
     const memberUids = Object.keys(membersObj);
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+
+    const { net, paidByMember, shareByMember, settlements } = computeFamilySettlements(state.family.expenses || [], memberUids);
+
+    const nameOf = (uid) => {
+        const base = getMemberDisplayName(uid, membersObj[uid]);
+        return (state.user && uid === state.user.uid) ? `${base} (You)` : base;
+    };
+
+    if (breakdownBox) {
+        breakdownBox.innerHTML = memberUids.map(uid => {
+            const paid = paidByMember[uid] || 0;
+            const share = shareByMember[uid] || 0;
+            const bal = net[uid] || 0;
+            const balClass = bal > 0.5 ? 'text-success' : (bal < -0.5 ? 'text-danger' : 'text-muted');
+            const balPrefix = bal > 0.5 ? '+' : '';
+            return `
+                <div class="col-12 col-md-6">
+                    <div class="p-3 rounded-3 border bg-body-tertiary h-100">
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <span class="fw-bold small">👤 ${escapeHtml(nameOf(uid))}</span>
+                            <span class="fw-bold small ${balClass}">${balPrefix}${sym}${bal.toLocaleString(loc, { maximumFractionDigits: 2 })}</span>
+                        </div>
+                        <div class="d-flex justify-content-between text-muted" style="font-size: 0.74rem;">
+                            <span>Paid: <strong>${sym}${paid.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong></span>
+                            <span>Share: <strong>${sym}${share.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong></span>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }).join('');
+    }
+
+    if ((state.family.expenses || []).length === 0) {
+        container.innerHTML = `<div class="text-center text-muted py-3"><i class="bi bi-inbox fs-4 d-block mb-1 opacity-50"></i>No records to settle yet.</div>`;
+        if (breakdownBox) {
+            breakdownBox.innerHTML = `<div class="col-12 text-center text-muted py-2 small">No split records yet.</div>`;
+        }
+        return;
+    }
+
     if (memberUids.length < 2) {
         container.innerHTML = `<div class="text-muted">Invite at least 1 more family member to calculate automatic bill splits.</div>`;
         return;
     }
-
-    const sym = getCurrencySymbol();
-    const loc = getCurrencyLocale();
-    const { net, settlements } = computeFamilySettlements(state.family.expenses || [], memberUids);
 
     const myUid = state.user?.uid;
     const myNet = myUid && net[myUid] !== undefined ? net[myUid] : 0;
@@ -245,11 +283,6 @@ function renderFamilySplitSummary() {
         container.innerHTML = `${mySummaryHtml}<div class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>All settled up! Everyone's family share is balanced.</div>`;
         return;
     }
-
-    const nameOf = (uid) => {
-        const base = getMemberDisplayName(uid, membersObj[uid]);
-        return (state.user && uid === state.user.uid) ? `${base} (You)` : base;
-    };
 
     container.innerHTML = mySummaryHtml + settlements.map(s => `
         <div class="d-flex justify-content-between align-items-center gap-2 py-2 border-bottom last-border-0 flex-wrap">
@@ -351,8 +384,15 @@ function renderFamilyUI() {
 
     const banner = document.getElementById('family-mode-banner');
     const bannerName = document.getElementById('family-banner-name');
+    const sidebarSplits = document.getElementById('sidebar-family-splits-link');
+    const drawerSplits = document.getElementById('drawer-family-splits-link');
     if (banner) banner.classList.toggle('d-none', !inFamilyMode);
     if (bannerName) bannerName.textContent = state.family?.name || 'Household';
+    if (sidebarSplits) sidebarSplits.classList.toggle('d-none', !inFamilyMode);
+    if (drawerSplits) drawerSplits.classList.toggle('d-none', !inFamilyMode);
+    if (!inFamilyMode && state.activeView === 'family-splits') {
+        navigate('dashboard');
+    }
     renderFamilySplitFormOptions();
     renderFamilySplitSummary();
 
@@ -974,6 +1014,7 @@ function navigate(viewName, params = {}) {
         'expenses': 'Expenses',
         'reports': 'Analytics',
         'cards': 'Credit Cards',
+        'family-splits': 'Split & Settle',
         'ai': 'AI Advisor',
         'add-expense': params.editMode ? 'Edit Expense' : 'Add Expense',
         'settings': 'Settings'
@@ -1023,6 +1064,8 @@ function navigate(viewName, params = {}) {
         updateNetWorthDisplay();
     } else if (viewName === 'cards') {
         renderCardsView();
+    } else if (viewName === 'family-splits') {
+        renderFamilySplitSummary();
     } else if (viewName === 'ai') {
         const ctx = buildFinancialContextPayload();
         renderAiStatusBanner();
@@ -8119,7 +8162,7 @@ function applyPrivacyMasking() {
         '#stat-503020-needs', '#stat-503020-wants', '#stat-503020-savings',
         '#dash-503020-advice', '#dash-goal-advice', '#dash-category-budgets',
         '#dash-wishlist-container', '#dash-subscriptions-list', '#dash-credit-cards-list',
-        '#family-split-summary', '#cards-page-list', '#cards-due-alerts',
+        '#family-split-summary', '#family-member-breakdown', '#cards-page-list', '#cards-due-alerts',
         '#rep-top-categories', '#rep-savings-advice'
     ];
     if (hidden) {

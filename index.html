@@ -44,7 +44,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=110" rel="stylesheet">
+    <link href="static/css/style.css?v=112" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -92,6 +92,9 @@
             </a>
             <a href="#" class="sidebar-nav-item nav-page-btn" data-view="cards" onclick="navigate('cards'); return false;">
                 <i class="bi bi-credit-card-2-front-fill"></i><span>Credit Cards</span>
+            </a>
+            <a href="#" id="sidebar-family-splits-link" class="sidebar-nav-item nav-page-btn d-none" data-view="family-splits" onclick="navigate('family-splits'); return false;">
+                <i class="bi bi-calculator-fill text-success"></i><span>Split &amp; Settle</span>
             </a>
             <a href="#" class="sidebar-nav-item nav-page-btn" data-view="ai" onclick="navigate('ai'); return false;">
                 <i class="bi bi-robot"></i><span>AI Advisor</span>
@@ -276,6 +279,9 @@
                     </a>
                     <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('cards'); closeMobileDrawer(); return false;">
                         <i class="bi bi-credit-card-2-front text-danger"></i><span>Credit Cards &amp; Limits</span>
+                    </a>
+                    <a href="#" id="drawer-family-splits-link" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2 d-none" onclick="navigate('family-splits'); closeMobileDrawer(); return false;">
+                        <i class="bi bi-calculator text-success"></i><span>Split &amp; Settle</span>
                     </a>
                     <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('ai'); closeMobileDrawer(); return false;">
                         <i class="bi bi-stars text-primary"></i><span>AI Financial Advisor</span>
@@ -538,22 +544,18 @@
                 <div class="p-2 p-sm-3 p-lg-4">
 
                     <!-- Active Family Workspace Banner (visible in Family mode) -->
-                    <div id="family-mode-banner" class="alert alert-success d-none d-flex justify-content-between align-items-center gap-2 py-2 px-3 rounded-4 mb-3 shadow-xs">
+                    <div id="family-mode-banner" class="alert alert-success d-none d-flex justify-content-between align-items-center gap-2 py-2 px-3 rounded-4 mb-3 shadow-xs flex-wrap">
                         <div class="small fw-semibold text-truncate">
                             <i class="bi bi-people-fill me-1"></i>Family Workspace: <span id="family-banner-name">Household</span>
                         </div>
-                        <button type="button" class="btn btn-sm btn-outline-success rounded-pill py-0 px-2 flex-shrink-0" onclick="setWorkspaceMode('personal')" style="font-size: 0.72rem;">
-                            Switch to Personal
-                        </button>
-                    </div>
-
-                    <!-- Family Split & Settlement Card (visible in Family mode) -->
-                    <div id="family-split-card" class="bento-card mb-3 d-none border-success border-opacity-25">
-                        <div class="d-flex justify-content-between align-items-center mb-2 gap-2 flex-wrap">
-                            <h6 class="fw-bold mb-0 small text-success"><i class="bi bi-calculator me-1"></i>Family Split &amp; Settlement</h6>
-                            <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.68rem;">Auto-Balanced</span>
+                        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                            <button type="button" class="btn btn-sm btn-success rounded-pill py-0 px-2" onclick="navigate('family-splits')" style="font-size: 0.72rem;">
+                                <i class="bi bi-calculator me-1"></i>Split &amp; Settle
+                            </button>
+                            <button type="button" class="btn btn-sm btn-outline-success rounded-pill py-0 px-2" onclick="setWorkspaceMode('personal')" style="font-size: 0.72rem;">
+                                Switch to Personal
+                            </button>
                         </div>
-                        <div id="family-split-summary" class="small"></div>
                     </div>
 
                     <!-- Greeting Header & Modern Month Selector -->
@@ -1751,6 +1753,38 @@
 
                     <!-- Per-Card Grid -->
                     <div id="cards-page-list" class="row g-3"></div>
+                </div>
+            </section>
+
+            <!-- ========================================== -->
+            <!-- VIEW 6B: FAMILY SPLIT & SETTLEMENT         -->
+            <!-- ========================================== -->
+            <section id="view-family-splits" class="app-view d-none">
+                <div class="p-2 p-sm-3 p-lg-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3 gap-2 flex-wrap">
+                        <div>
+                            <h5 class="fw-bold mb-0"><i class="bi bi-calculator text-success me-2"></i>Family Split &amp; Settlement</h5>
+                            <div class="text-muted small">Track who paid, fair shares, and settle balances in 1 tap.</div>
+                        </div>
+                        <button type="button" class="btn btn-success btn-sm rounded-pill px-3 fw-semibold" onclick="navigate('add-expense')">
+                            <i class="bi bi-plus-lg me-1"></i>Log Split Expense
+                        </button>
+                    </div>
+
+                    <!-- Settlement Summary Card -->
+                    <div id="family-split-card" class="bento-card mb-3 border-success border-opacity-25">
+                        <div class="d-flex justify-content-between align-items-center mb-2 gap-2 flex-wrap">
+                            <h6 class="fw-bold mb-0 small text-success"><i class="bi bi-arrow-left-right me-1"></i>Settlement Balances</h6>
+                            <span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.68rem;">Auto-Balanced</span>
+                        </div>
+                        <div id="family-split-summary" class="small"></div>
+                    </div>
+
+                    <!-- Member Contribution Breakdown -->
+                    <div class="bento-card">
+                        <h6 class="fw-bold mb-3 small"><i class="bi bi-people-fill text-primary me-1"></i>Member Share Breakdown</h6>
+                        <div id="family-member-breakdown" class="row g-2"></div>
+                    </div>
                 </div>
             </section>
 
@@ -3074,7 +3108,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script type="module" src="static/js/app.js?v=110"></script>
+    <script type="module" src="static/js/app.js?v=112"></script>
 </body>
 
 </html>

@@ -63,7 +63,13 @@ export function getDueDaysInfo(dueDay) {
 
 export function computeFamilySettlements(expenses, memberUids) {
     const net = {};
-    (memberUids || []).forEach(uid => { net[uid] = 0; });
+    const paidByMember = {};
+    const shareByMember = {};
+    (memberUids || []).forEach(uid => {
+        net[uid] = 0;
+        paidByMember[uid] = 0;
+        shareByMember[uid] = 0;
+    });
 
     (expenses || []).forEach(exp => {
         const amt = Number(exp.amount) || 0;
@@ -71,6 +77,7 @@ export function computeFamilySettlements(expenses, memberUids) {
         const payer = exp.paidByUid || exp.addedByUid || memberUids[0];
         if (!payer) return;
         if (net[payer] === undefined) net[payer] = 0;
+        if (paidByMember[payer] === undefined) paidByMember[payer] = 0;
 
         let splitList = Array.isArray(exp.splitWithUids) && exp.splitWithUids.length > 0
             ? exp.splitWithUids.filter(u => memberUids.includes(u) || net[u] !== undefined)
@@ -78,10 +85,13 @@ export function computeFamilySettlements(expenses, memberUids) {
         if (splitList.length === 0) splitList = memberUids;
 
         net[payer] += amt;
+        paidByMember[payer] += amt;
         const share = amt / splitList.length;
         splitList.forEach(u => {
             if (net[u] === undefined) net[u] = 0;
+            if (shareByMember[u] === undefined) shareByMember[u] = 0;
             net[u] -= share;
+            shareByMember[u] += share;
         });
     });
 
@@ -107,5 +117,5 @@ export function computeFamilySettlements(expenses, memberUids) {
         if (creditors[j].amt < 0.5) j++;
     }
 
-    return { net, settlements };
+    return { net, paidByMember, shareByMember, settlements };
 }
