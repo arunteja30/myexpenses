@@ -35,6 +35,7 @@ const state = {
     profile: {
         username: "Guest",
         email: "",
+        currency: "₹",
         monthly_income: 0,
         emergency_fund_balance: 0,
         saved_by_control: 0
@@ -1295,6 +1296,45 @@ function setupUserDataListeners(uid) {
     });
 }
 
+function getCurrencySymbol() {
+    return (state.profile && state.profile.currency) ? state.profile.currency : '₹';
+}
+
+function getCurrencyLocale() {
+    return getCurrencySymbol() === '₹' ? 'en-IN' : 'en-US';
+}
+
+function formatCurrency(val, minDecimals = 0, maxDecimals = 2) {
+    const sym = getCurrencySymbol();
+    const num = Number(val) || 0;
+    return `${sym}${num.toLocaleString(getCurrencyLocale(), { minimumFractionDigits: minDecimals, maximumFractionDigits: maxDecimals })}`;
+}
+
+function applyCurrencySymbolsToUI() {
+    const sym = getCurrencySymbol();
+    document.querySelectorAll('.currency-sym').forEach(el => {
+        el.textContent = sym;
+    });
+}
+
+async function handleCurrencyChange(newCurrency) {
+    if (!newCurrency) return;
+    state.profile.currency = newCurrency;
+    persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
+    applyCurrencySymbolsToUI();
+    renderDashboard();
+    renderExpensesTable();
+    renderReportsChart();
+    updateNetWorthDisplay();
+    showToast(`Currency switched to ${newCurrency}`, "success");
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}/profile`).update({ currency: newCurrency });
+        } catch (e) {}
+    }
+}
+
 function updateUserUI() {
     const nameEl = document.getElementById('nav-user-name');
     const emailEl = document.getElementById('nav-user-email');
@@ -1305,16 +1345,20 @@ function updateUserUI() {
     if (dashNameEl) dashNameEl.textContent = state.profile.username || 'User';
 
     const setUsername = document.getElementById('settings-username');
+    const setCurrency = document.getElementById('settings-currency');
     const setIncome = document.getElementById('settings-income');
     const setGoalTarget = document.getElementById('settings-goal-target');
     const setGoalMonths = document.getElementById('settings-goal-months');
     const setEmergency = document.getElementById('settings-emergency-fund');
 
     if (setUsername) setUsername.value = state.profile.username || '';
+    if (setCurrency) setCurrency.value = state.profile.currency || '₹';
     if (setIncome) setIncome.value = state.profile.monthly_income ? state.profile.monthly_income : '';
     if (setGoalTarget) setGoalTarget.value = state.goal.target_amount ? state.goal.target_amount : '';
     if (setGoalMonths) setGoalMonths.value = state.goal.target_months || 1;
     if (setEmergency) setEmergency.value = state.profile.emergency_fund_balance ? state.profile.emergency_fund_balance : '';
+
+    applyCurrencySymbolsToUI();
 }
 
 function updateBudgetsUI() {
@@ -1392,9 +1436,11 @@ function renderDashboard() {
     const savingsRate = income > 0 ? (savings / income) * 100 : 0;
 
     // 4 Key Stat Cards
-    document.getElementById('dash-income').textContent = `₹${income.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-    document.getElementById('dash-spent').textContent = `₹${monthlyExpenses.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-    document.getElementById('dash-savings').textContent = `₹${savings.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+    document.getElementById('dash-income').textContent = `${sym}${income.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
+    document.getElementById('dash-spent').textContent = `${sym}${monthlyExpenses.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
+    document.getElementById('dash-savings').textContent = `${sym}${savings.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
     document.getElementById('dash-savings-rate').textContent = `${savingsRate.toFixed(1)}%`;
 
     // 50/30/20 & Emergency Runway
@@ -2266,19 +2312,71 @@ async function handleSaveNetWorth(e) {
 }
 
 // Category Budgets on Dashboard
-function renderCategoryBudgets(currentMonthTotals = {}) {
+function renderCategoryBudgets(currentMonthTotals = null) {
     const container = document.getElementById('dash-category-budgets');
     if (!container) return;
 
-    const categories = Object.keys(state.budgets);
-    if (categories.length === 0) {
-        container.innerHTML = `<div class="col-12 text-center text-muted py-2 small">No limits configured.</div>`;
+    // Compute current month totals if not explicitly passed
+    let totals = currentMonthTotals;
+    if (!totals) {
+        totals = {};
+        const now = new Date();
+        const sel = state.selectedMonth || { month: now.getMonth(), year: now.getFullYear() };
+        (state.expenses || []).forEach(exp => {
+            const d = new Date(exp.date);
+            if (d.getMonth() === sel.month && d.getFullYear() === sel.year) {
+                totals[exp.category] = (totals[exp.category] || 0) + (Number(exp.amount) || 0);
+            }
+        });
+    }
+
+    // Collect every category (all default + custom + any extra keys from budgets/expenses)
+    const allCats = getAllCategories();
+    const seen = new Set();
+    const items = [];
+
+    allCats.forEach(c => {
+        if (!seen.has(c.name)) {
+            seen.add(c.name);
+            items.push({ name: c.name, emoji: c.emoji || '' });
+        }
+    });
+    Object.keys(state.budgets || {}).forEach(name => {
+        if (!seen.has(name)) {
+            seen.add(name);
+            items.push({ name, emoji: getCategoryMeta(name).emoji || '' });
+        }
+    });
+    Object.keys(totals).forEach(name => {
+        if (!seen.has(name)) {
+            seen.add(name);
+            items.push({ name, emoji: getCategoryMeta(name).emoji || '' });
+        }
+    });
+
+    if (items.length === 0) {
+        container.innerHTML = `<div class="col-12 text-center text-muted py-2 small">No categories found.</div>`;
         return;
     }
 
-    container.innerHTML = categories.map(cat => {
+    // Sort: categories with limits or spending first, then remaining categories
+    items.sort((a, b) => {
+        const limA = Number(state.budgets[a.name]) || 0;
+        const limB = Number(state.budgets[b.name]) || 0;
+        const spA = Number(totals[a.name]) || 0;
+        const spB = Number(totals[b.name]) || 0;
+        const activeA = (limA > 0 || spA > 0) ? 1 : 0;
+        const activeB = (limB > 0 || spB > 0) ? 1 : 0;
+        if (activeA !== activeB) return activeB - activeA;
+        if (limA > 0 && limB === 0) return -1;
+        if (limB > 0 && limA === 0) return 1;
+        return spB - spA;
+    });
+
+    container.innerHTML = items.map(item => {
+        const cat = item.name;
         const limit = Number(state.budgets[cat]) || 0;
-        const spent = Number(currentMonthTotals[cat]) || 0;
+        const spent = Number(totals[cat]) || 0;
         const pct = limit > 0 ? Math.min((spent / limit) * 100, 100) : 0;
         const isExceeded = spent > limit && limit > 0;
 
@@ -2286,17 +2384,28 @@ function renderCategoryBudgets(currentMonthTotals = {}) {
         if (pct > 75) barClass = 'bg-warning';
         if (pct >= 90 || isExceeded) barClass = 'bg-danger';
 
+        const metaEmoji = item.emoji || getCategoryMeta(cat).emoji || '🏷️';
+        const sym = getCurrencySymbol();
+        const loc = getCurrencyLocale();
+
         return `
             <div class="col-6 col-md-4">
-                <div class="p-2 border rounded bg-white">
-                    <div class="d-flex justify-content-between align-items-center mb-1" style="font-size: 0.75rem;">
-                        <span class="fw-semibold text-truncate">${cat}</span>
-                        <span>₹${spent.toLocaleString('en-IN')} / <span class="text-muted">₹${limit.toLocaleString('en-IN')}</span></span>
+                <div class="p-2 border rounded bg-body-tertiary h-100" style="cursor: pointer;" onclick="navigate('settings'); switchSettingsTab('budgets');" title="Tap to edit limit for ${escapeHtml(cat)}">
+                    <div class="d-flex justify-content-between align-items-center gap-1 mb-1" style="font-size: 0.74rem;">
+                        <span class="fw-semibold text-truncate">${metaEmoji} ${escapeHtml(cat)}</span>
+                        <span class="flex-shrink-0">${sym}${spent.toLocaleString(loc)}${limit > 0 ? ` <span class="text-muted">/ ${sym}${limit.toLocaleString(loc)}</span>` : ''}</span>
                     </div>
-                    <div class="progress" style="height: 5px;">
-                        <div class="progress-bar ${barClass}" style="width: ${pct}%"></div>
-                    </div>
-                    ${isExceeded ? `<span class="badge bg-danger mt-1" style="font-size: 0.6rem;">+₹${(spent - limit).toLocaleString('en-IN')}</span>` : ''}
+                    ${limit > 0 ? `
+                        <div class="progress" style="height: 5px;">
+                            <div class="progress-bar ${barClass}" style="width: ${pct}%"></div>
+                        </div>
+                        ${isExceeded ? `<span class="badge bg-danger mt-1" style="font-size: 0.6rem;">+${sym}${(spent - limit).toLocaleString(loc)} over</span>` : ''}
+                    ` : `
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-muted" style="font-size: 0.65rem;">No limit set</span>
+                            <span class="text-primary" style="font-size: 0.65rem;">Set</span>
+                        </div>
+                    `}
                 </div>
             </div>
         `;
@@ -2717,7 +2826,7 @@ async function discoverAvailableGeminiModel(apiKey) {
     return list.length > 0 ? list[0] : null;
 }
 
-async function callGeminiAPI(systemPrompt, userQuery) {
+async function callGeminiAPI(systemPrompt, userQuery, extraParts = []) {
     const apiKey = getGeminiApiKey();
     if (!apiKey) throw new Error("No Gemini API key configured.");
 
@@ -2741,13 +2850,16 @@ async function callGeminiAPI(systemPrompt, userQuery) {
         }
     }
 
+    const parts = [
+        { text: `${systemPrompt}\n\nUser Question:\n${userQuery}` },
+        ...extraParts
+    ];
+
     const payload = {
         contents: [
             {
                 role: "user",
-                parts: [
-                    { text: `${systemPrompt}\n\nUser Question:\n${userQuery}` }
-                ]
+                parts
             }
         ],
         generationConfig: {
@@ -2832,6 +2944,233 @@ function formatAiResponseHtml(text) {
         .replace(/\n\n/g, '<br><br>')
         .replace(/\n/g, '<br>');
     return html;
+}
+
+function compressImageForGemini(file, maxWidth = 1024, quality = 0.82) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error("Failed to read image file."));
+        reader.onload = () => {
+            const img = new Image();
+            img.onerror = () => reject(new Error("Unsupported image format."));
+            img.onload = () => {
+                let width = img.width;
+                let height = img.height;
+                if (width > maxWidth) {
+                    height = Math.round((height * maxWidth) / width);
+                    width = maxWidth;
+                }
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(img, 0, 0, width, height);
+                const dataUrl = canvas.toDataURL('image/jpeg', quality);
+                const base64 = dataUrl.split(',')[1];
+                resolve({ base64, mimeType: 'image/jpeg' });
+            };
+            img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+    });
+}
+
+let receiptCameraStream = null;
+
+function stopReceiptCameraStream() {
+    if (receiptCameraStream) {
+        receiptCameraStream.getTracks().forEach(track => {
+            try { track.stop(); } catch (e) {}
+        });
+        receiptCameraStream = null;
+    }
+    const videoEl = document.getElementById('receipt-camera-video');
+    if (videoEl) videoEl.srcObject = null;
+}
+
+async function openReceiptCameraModal() {
+    if (!getGeminiApiKey()) {
+        showToast("Please add your Gemini API key in Settings -> AI Advisor to scan receipts.", "warning");
+        return;
+    }
+    if (!navigator.onLine) {
+        showToast("Receipt scanning requires an internet connection.", "warning");
+        return;
+    }
+
+    const modalEl = document.getElementById('receiptCameraModal');
+    if (!modalEl) return;
+
+    if (!modalEl.dataset.boundClose) {
+        modalEl.addEventListener('hidden.bs.modal', stopReceiptCameraStream);
+        modalEl.dataset.boundClose = '1';
+    }
+
+    const promptWrap = document.getElementById('camera-permission-prompt');
+    const viewWrap = document.getElementById('camera-viewfinder-wrap');
+    const msgEl = document.getElementById('camera-permission-msg');
+    if (promptWrap) promptWrap.classList.remove('d-none');
+    if (viewWrap) viewWrap.classList.add('d-none');
+    if (msgEl) msgEl.textContent = 'Please allow camera access when prompted so we can scan your receipt or bill.';
+
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    await requestCameraAccess();
+}
+
+async function requestCameraAccess() {
+    const promptWrap = document.getElementById('camera-permission-prompt');
+    const viewWrap = document.getElementById('camera-viewfinder-wrap');
+    const msgEl = document.getElementById('camera-permission-msg');
+    const videoEl = document.getElementById('receipt-camera-video');
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        if (msgEl) msgEl.innerHTML = '<span class="text-danger">Camera API requires HTTPS or localhost. Please use Gallery instead.</span>';
+        return;
+    }
+
+    stopReceiptCameraStream();
+    try {
+        receiptCameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false
+        });
+        if (videoEl) {
+            videoEl.srcObject = receiptCameraStream;
+        }
+        if (promptWrap) promptWrap.classList.add('d-none');
+        if (viewWrap) viewWrap.classList.remove('d-none');
+    } catch (err) {
+        console.warn("Camera permission error:", err);
+        if (promptWrap) promptWrap.classList.remove('d-none');
+        if (viewWrap) viewWrap.classList.add('d-none');
+        if (msgEl) {
+            if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+                msgEl.innerHTML = '<span class="text-danger fw-semibold">Camera permission was denied.</span><br>Allow camera access in your browser site settings and tap <strong>Allow Camera Access</strong>, or use <strong>Gallery</strong>.';
+            } else {
+                msgEl.innerHTML = `<span class="text-danger">Unable to open camera (${escapeHtml(err.message)}).</span> Please try <strong>Gallery</strong>.`;
+            }
+        }
+    }
+}
+
+async function captureReceiptFromCamera() {
+    const videoEl = document.getElementById('receipt-camera-video');
+    if (!videoEl || !videoEl.videoWidth) {
+        showToast("Camera is still initializing...", "info");
+        return;
+    }
+
+    const maxWidth = 1024;
+    let width = videoEl.videoWidth;
+    let height = videoEl.videoHeight;
+    if (width > maxWidth) {
+        height = Math.round((height * maxWidth) / width);
+        width = maxWidth;
+    }
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d').drawImage(videoEl, 0, 0, width, height);
+    const base64 = canvas.toDataURL('image/jpeg', 0.85).split(',')[1];
+
+    stopReceiptCameraStream();
+    const modalEl = document.getElementById('receiptCameraModal');
+    if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        const modal = bootstrap.Modal.getInstance(modalEl);
+        if (modal) modal.hide();
+    }
+
+    await scanReceiptImageBase64(base64, 'image/jpeg');
+}
+
+async function scanReceiptImageBase64(base64, mimeType) {
+    const statusEl = document.getElementById('receipt-scan-status');
+    const scanBtns = document.querySelectorAll('.scan-receipt-btn');
+    const origStatus = statusEl ? statusEl.textContent : '';
+    if (statusEl) statusEl.innerHTML = '<span class="text-primary fw-semibold">Reading receipt with Gemini Vision...</span>';
+    scanBtns.forEach(b => b.classList.add('disabled'));
+
+    try {
+        const availableCats = getAllCategories().map(c => c.name).join(', ');
+        const todayIso = new Date().toISOString().split('T')[0];
+
+        const systemPrompt = `You are a receipt and UPI payment screenshot parser. Extract transaction details from the image and reply ONLY with valid JSON (no markdown fences, no commentary) using this exact schema:
+{"amount": <number or null>, "date": "<YYYY-MM-DD or ${todayIso}>", "description": "<short merchant or item name>", "category": "<one of: ${availableCats}>", "expense_type": "<wanted or unwanted>"}`;
+
+        const aiText = await callGeminiAPI(
+            systemPrompt,
+            "Extract the receipt details into JSON.",
+            [{ inlineData: { mimeType, data: base64 } }]
+        );
+
+        const jsonMatch = aiText.match(/\{[\s\S]*\}/);
+        if (!jsonMatch) throw new Error("Could not parse receipt fields.");
+        const parsed = JSON.parse(jsonMatch[0]);
+
+        if (parsed.amount && !isNaN(parseFloat(parsed.amount))) {
+            document.getElementById('expense-amount').value = parseFloat(parsed.amount);
+        }
+        if (parsed.date && /^\d{4}-\d{2}-\d{2}$/.test(parsed.date)) {
+            document.getElementById('expense-date').value = parsed.date;
+        }
+        if (parsed.description) {
+            document.getElementById('expense-desc').value = String(parsed.description).slice(0, 80);
+        }
+        if (parsed.category) {
+            const catSelect = document.getElementById('expense-category');
+            const matchOpt = Array.from(catSelect.options).find(o => o.value.toLowerCase() === String(parsed.category).toLowerCase());
+            if (matchOpt) {
+                catSelect.value = matchOpt.value;
+                handleCategorySelectChange(catSelect);
+            }
+        }
+        if (parsed.expense_type === 'unwanted') {
+            document.getElementById('type-unwanted').checked = true;
+        } else {
+            document.getElementById('type-wanted').checked = true;
+        }
+
+        triggerHaptic(15);
+        if (statusEl) statusEl.innerHTML = `<span class="text-success fw-semibold"><i class="bi bi-check-circle me-1"></i>Scanned! Review &amp; tap Save.</span>`;
+        showToast("Receipt scanned! Fields auto-filled.", "success");
+    } catch (err) {
+        console.warn("Receipt scan failed:", err);
+        if (statusEl) statusEl.textContent = origStatus || 'Auto-fill amount, date & category with AI';
+        showToast(`Receipt scan notice: ${err.message}`, "warning");
+    } finally {
+        scanBtns.forEach(b => b.classList.remove('disabled'));
+    }
+}
+
+async function handleReceiptScan(event) {
+    const input = event.target;
+    const file = input && input.files && input.files[0];
+    if (!file) return;
+
+    const apiKey = getGeminiApiKey();
+    if (!apiKey) {
+        showToast("Please add your Gemini API key in Settings -> AI Advisor to scan receipts.", "warning");
+        input.value = '';
+        return;
+    }
+    if (!navigator.onLine) {
+        showToast("Receipt scanning requires an internet connection.", "warning");
+        input.value = '';
+        return;
+    }
+
+    try {
+        const { base64, mimeType } = await compressImageForGemini(file);
+        await scanReceiptImageBase64(base64, mimeType);
+    } catch (err) {
+        showToast(`Receipt scan notice: ${err.message}`, "warning");
+    } finally {
+        input.value = '';
+    }
 }
 
 async function runAiSpendingAudit() {
@@ -3987,8 +4326,10 @@ function renderExpensesTable() {
     currentFilteredExpenses = filtered;
 
     const totalAmount = filtered.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
     document.getElementById('filter-count').textContent = filtered.length;
-    document.getElementById('filter-total').textContent = `₹${totalAmount.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
+    document.getElementById('filter-total').textContent = `${sym}${totalAmount.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
 
     if (filtered.length === 0) {
         if (listContainer) listContainer.innerHTML = `<div class="text-center text-muted py-4 small">No matching expenses found.</div>`;
@@ -4001,7 +4342,7 @@ function renderExpensesTable() {
             const meta = getCategoryMeta(exp.category);
             const isChecked = selectedExpenseIds.has(exp.id) ? 'checked' : '';
             return `
-                <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom">
+                <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom" data-exp-id="${exp.id}">
                     <div class="d-flex align-items-center min-w-0 flex-grow-1 me-2">
                         <input class="form-check-input expense-select-cb me-2 me-md-3 flex-shrink-0" type="checkbox"
                             value="${exp.id}" ${isChecked} onchange="toggleExpenseSelection('${exp.id}', this)" style="cursor: pointer;">
@@ -4019,7 +4360,7 @@ function renderExpensesTable() {
                     </div>
                     <div class="text-end flex-shrink-0">
                         <div class="fw-bold small text-${exp.expense_type === 'unwanted' ? 'warning' : 'primary'}">
-                            ₹${Number(exp.amount).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                            ${sym}${Number(exp.amount).toLocaleString(loc, { minimumFractionDigits: 2 })}
                         </div>
                         <div class="d-flex justify-content-end gap-2 mt-1">
                             <button class="btn btn-sm btn-link text-primary p-0" onclick="editExpense('${exp.id}')">
@@ -4743,21 +5084,26 @@ async function handleUpdateProfile(e) {
     e.preventDefault();
     if (!state.user) state.user = getOrCreateGuestUser();
     const username = document.getElementById('settings-username').value.trim();
+    const currencyEl = document.getElementById('settings-currency');
+    const currency = currencyEl ? currencyEl.value : (state.profile.currency || '₹');
     const income = parseFloat(document.getElementById('settings-income').value) || 0;
     const emergency = parseFloat(document.getElementById('settings-emergency-fund').value) || 0;
 
     state.profile.username = username;
+    state.profile.currency = currency;
     state.profile.monthly_income = income;
     state.profile.emergency_fund_balance = emergency;
     persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
 
     updateUserUI();
+    renderDashboard();
     showToast("Profile & Wealth settings updated!", "success");
 
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
         try {
             await db.ref(`users/${state.user.uid}/profile`).update({
                 username: username,
+                currency: currency,
                 monthly_income: income,
                 emergency_fund_balance: emergency
             });
@@ -4845,6 +5191,139 @@ function exportExpensesCSV() {
     const csvContent = [headers.join(","), ...rows.map(r => r.join(","))].join("\n");
     downloadFile(csvContent, `expenses_${new Date().toISOString().split('T')[0]}.csv`, 'text/csv');
     showToast("CSV downloaded!", "success");
+}
+
+function exportMonthlyPDF() {
+    const now = new Date();
+    const sel = state.selectedMonth || { month: now.getMonth(), year: now.getFullYear() };
+    const monthNames = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    const periodLabel = `${monthNames[sel.month]} ${sel.year}`;
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+
+    const monthExpenses = (state.expenses || []).filter(exp => {
+        const d = new Date(exp.date);
+        return d.getMonth() === sel.month && d.getFullYear() === sel.year;
+    }).sort((a, b) => new Date(a.date) - new Date(b.date));
+
+    let totalSpent = 0;
+    let needsTotal = 0;
+    let wantsTotal = 0;
+    const catTotals = {};
+
+    monthExpenses.forEach(exp => {
+        const amt = Number(exp.amount) || 0;
+        totalSpent += amt;
+        if (exp.expense_type === 'unwanted') wantsTotal += amt;
+        else needsTotal += amt;
+        catTotals[exp.category] = (catTotals[exp.category] || 0) + amt;
+    });
+
+    const income = Number(state.profile.monthly_income) || 0;
+    const netSavings = income - totalSpent;
+    const savingsRate = income > 0 ? ((netSavings / income) * 100).toFixed(1) : '0.0';
+
+    const catRows = Object.entries(catTotals)
+        .sort((a, b) => b[1] - a[1])
+        .map(([cat, amt]) => {
+            const pct = totalSpent > 0 ? ((amt / totalSpent) * 100).toFixed(1) : '0.0';
+            return `<tr><td>${escapeHtml(cat)}</td><td style="text-align:right;">${pct}%</td><td style="text-align:right;font-weight:600;">${sym}${amt.toLocaleString(loc, { minimumFractionDigits: 2 })}</td></tr>`;
+        }).join('') || '<tr><td colspan="3" style="text-align:center;color:#64748b;">No expenses recorded for this month.</td></tr>';
+
+    const txRows = monthExpenses.map(exp => `
+        <tr>
+            <td>${escapeHtml(formatDateDisplay(exp.date))}</td>
+            <td>${escapeHtml(exp.description || exp.category)}</td>
+            <td>${escapeHtml(exp.category)}</td>
+            <td><span class="pill ${exp.expense_type === 'unwanted' ? 'pill-warn' : 'pill-ok'}">${escapeHtml(exp.expense_type || 'wanted')}</span></td>
+            <td style="text-align:right;font-weight:600;">${sym}${(Number(exp.amount) || 0).toLocaleString(loc, { minimumFractionDigits: 2 })}</td>
+        </tr>
+    `).join('') || '<tr><td colspan="5" style="text-align:center;color:#64748b;">No transactions in this period.</td></tr>';
+
+    const html = `<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>MyExpenses Statement - ${periodLabel}</title>
+<style>
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #0f172a; margin: 28px; font-size: 13px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #10b981; padding-bottom: 12px; margin-bottom: 18px; }
+    .brand { font-size: 20px; font-weight: 800; color: #059669; }
+    .meta { text-align: right; color: #475569; font-size: 12px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 20px; }
+    .kpi { border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; background: #f8fafc; }
+    .kpi-label { font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.4px; }
+    .kpi-val { font-size: 16px; font-weight: 700; margin-top: 3px; }
+    h3 { font-size: 14px; margin: 18px 0 8px; color: #0f172a; border-left: 3px solid #10b981; padding-left: 8px; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
+    th, td { border-bottom: 1px solid #e2e8f0; padding: 7px 8px; text-align: left; }
+    th { background: #f1f5f9; font-size: 11px; text-transform: uppercase; color: #475569; }
+    .pill { padding: 2px 6px; border-radius: 999px; font-size: 10px; font-weight: 600; }
+    .pill-ok { background: #d1fae5; color: #065f46; }
+    .pill-warn { background: #fef3c7; color: #92400e; }
+    .footer { margin-top: 24px; font-size: 11px; color: #94a3b8; text-align: center; }
+    @media print { body { margin: 12px; } }
+</style>
+</head>
+<body>
+    <div class="header">
+        <div>
+            <div class="brand">MyExpenses Financial Statement</div>
+            <div style="color:#475569;margin-top:2px;">Account: <strong>${escapeHtml(state.profile.username || 'User')}</strong></div>
+        </div>
+        <div class="meta">
+            <div>Period: <strong>${periodLabel}</strong></div>
+            <div>Generated: ${now.toLocaleDateString()}</div>
+        </div>
+    </div>
+
+    <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-label">Monthly Income</div><div class="kpi-val">${sym}${income.toLocaleString(loc, { minimumFractionDigits: 2 })}</div></div>
+        <div class="kpi"><div class="kpi-label">Total Spent</div><div class="kpi-val" style="color:#dc2626;">${sym}${totalSpent.toLocaleString(loc, { minimumFractionDigits: 2 })}</div></div>
+        <div class="kpi"><div class="kpi-label">Net Savings</div><div class="kpi-val" style="color:#059669;">${sym}${netSavings.toLocaleString(loc, { minimumFractionDigits: 2 })}</div></div>
+        <div class="kpi"><div class="kpi-label">Savings Rate</div><div class="kpi-val">${savingsRate}%</div></div>
+    </div>
+
+    <h3>Category Breakdown</h3>
+    <table>
+        <thead><tr><th>Category</th><th style="text-align:right;">Share</th><th style="text-align:right;">Amount</th></tr></thead>
+        <tbody>${catRows}</tbody>
+    </table>
+
+    <h3>Transactions (${monthExpenses.length})</h3>
+    <table>
+        <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Type</th><th style="text-align:right;">Amount</th></tr></thead>
+        <tbody>${txRows}</tbody>
+    </table>
+
+    <div class="footer">Generated by MyExpenses Personal Finance Manager</div>
+</body>
+</html>`;
+
+    const iframe = document.createElement('iframe');
+    iframe.style.position = 'fixed';
+    iframe.style.right = '0';
+    iframe.style.bottom = '0';
+    iframe.style.width = '0';
+    iframe.style.height = '0';
+    iframe.style.border = '0';
+    document.body.appendChild(iframe);
+
+    const doc = iframe.contentWindow.document;
+    doc.open();
+    doc.write(html);
+    doc.close();
+
+    iframe.onload = () => {
+        setTimeout(() => {
+            iframe.contentWindow.focus();
+            iframe.contentWindow.print();
+            setTimeout(() => {
+                if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
+            }, 1500);
+        }, 250);
+    };
+    showToast(`Preparing ${periodLabel} PDF statement...`, "info");
 }
 
 function exportExpensesJSON() {
@@ -4988,6 +5467,8 @@ document.addEventListener('DOMContentLoaded', () => {
     initTheme();
     initNetworkListeners();
     initMobileSwipeNavigation();
+    initMobilePullToRefresh();
+    initSwipeToDeleteRows();
     loadAllLocalData();
 
     if (!state.user) {
@@ -5033,7 +5514,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
                 if (unauthControls) unauthControls.classList.remove('d-none');
                 if (authDropdown) authDropdown.classList.add('d-none');
-                if (authLinks) authLinks.classList.remove('d-none');
                 if (bottomNav) bottomNav.classList.remove('d-none');
 
                 const isReturningUser = Boolean(
@@ -5053,7 +5533,6 @@ document.addEventListener('DOMContentLoaded', () => {
     } else {
         if (unauthControls) unauthControls.classList.remove('d-none');
         if (authDropdown) authDropdown.classList.add('d-none');
-        if (authLinks) authLinks.classList.remove('d-none');
         if (bottomNav) bottomNav.classList.remove('d-none');
 
         const isReturningUser = Boolean(
@@ -5086,7 +5565,7 @@ function initMobileSwipeNavigation() {
             return;
         }
         const target = e.target;
-        if (target && target.closest && target.closest('.chips-scroll-container, .nav-scroller, .modal, canvas, input, select, textarea, .table-responsive')) {
+        if (target && target.closest && target.closest('.chips-scroll-container, .nav-scroller, .modal, canvas, input, select, textarea, .table-responsive, .tx-item[data-exp-id]')) {
             ignoreSwipe = true;
             return;
         }
@@ -5109,5 +5588,130 @@ function initMobileSwipeNavigation() {
                 navigate(mobileTabOrder[idx - 1]);
             }
         }
+    }, { passive: true });
+}
+
+// ==========================================
+// Native Mobile Pull-to-Refresh
+// ==========================================
+function initMobilePullToRefresh() {
+    let startY = 0;
+    let pulling = false;
+    let pulledEnough = false;
+
+    document.addEventListener('touchstart', (e) => {
+        if (window.innerWidth >= 992 || window.scrollY > 2 || e.touches.length !== 1) return;
+        if (e.target && e.target.closest && e.target.closest('.modal, input, textarea, select')) return;
+        startY = e.touches[0].clientY;
+        pulling = true;
+        pulledEnough = false;
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+        if (!pulling || window.innerWidth >= 992) return;
+        const dy = e.touches[0].clientY - startY;
+        const indicator = document.getElementById('ptr-indicator');
+        const textEl = document.getElementById('ptr-text');
+        const iconEl = document.getElementById('ptr-icon');
+
+        if (dy > 12 && window.scrollY === 0) {
+            const h = Math.min(dy * 0.45, 48);
+            if (indicator) indicator.style.height = `${h}px`;
+            if (dy >= 75 && !pulledEnough) {
+                pulledEnough = true;
+                triggerHaptic(10);
+                if (textEl) textEl.textContent = 'Release to refresh';
+                if (iconEl) iconEl.style.transform = 'rotate(180deg)';
+            } else if (dy < 75 && pulledEnough) {
+                pulledEnough = false;
+                if (textEl) textEl.textContent = 'Pull to refresh';
+                if (iconEl) iconEl.style.transform = 'rotate(0deg)';
+            }
+        }
+    }, { passive: true });
+
+    document.addEventListener('touchend', () => {
+        if (!pulling) return;
+        pulling = false;
+        const indicator = document.getElementById('ptr-indicator');
+        const textEl = document.getElementById('ptr-text');
+        const iconEl = document.getElementById('ptr-icon');
+
+        if (pulledEnough) {
+            triggerHaptic(12);
+            if (navigator.onLine) syncOfflineQueue();
+            renderDashboard();
+            renderExpensesTable();
+            renderReportsChart();
+            updateNetWorthDisplay();
+            showToast("Synced & refreshed!", "success");
+        }
+        if (indicator) indicator.style.height = '0px';
+        if (textEl) textEl.textContent = 'Pull to refresh';
+        if (iconEl) iconEl.style.transform = 'rotate(0deg)';
+        pulledEnough = false;
+    }, { passive: true });
+}
+
+// ==========================================
+// Native Mobile Swipe-to-Delete Expense Rows
+// ==========================================
+function initSwipeToDeleteRows() {
+    let activeRow = null;
+    let startX = 0;
+    let startY = 0;
+    let currentDx = 0;
+    let isSwipingRow = false;
+
+    document.addEventListener('touchstart', (e) => {
+        if (window.innerWidth >= 992 || e.touches.length !== 1) return;
+        const row = e.target && e.target.closest ? e.target.closest('.tx-item[data-exp-id]') : null;
+        if (!row) return;
+        if (e.target.closest('button, input')) return;
+        activeRow = row;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        currentDx = 0;
+        isSwipingRow = false;
+        activeRow.style.transition = 'none';
+    }, { passive: true });
+
+    document.addEventListener('touchmove', (e) => {
+        if (!activeRow || window.innerWidth >= 992) return;
+        const dx = e.touches[0].clientX - startX;
+        const dy = e.touches[0].clientY - startY;
+
+        if (!isSwipingRow && Math.abs(dx) > 15 && Math.abs(dx) > Math.abs(dy) * 1.5 && dx < 0) {
+            isSwipingRow = true;
+        }
+        if (isSwipingRow) {
+            currentDx = Math.max(-140, Math.min(0, dx));
+            activeRow.style.transform = `translateX(${currentDx}px)`;
+            if (currentDx <= -90) {
+                activeRow.style.backgroundColor = 'rgba(220, 38, 38, 0.14)';
+            } else {
+                activeRow.style.backgroundColor = '';
+            }
+        }
+    }, { passive: true });
+
+    document.addEventListener('touchend', () => {
+        if (!activeRow) return;
+        const row = activeRow;
+        const dx = currentDx;
+        activeRow = null;
+        row.style.transition = 'transform 0.2s ease, background-color 0.2s ease';
+        row.style.transform = 'translateX(0)';
+        row.style.backgroundColor = '';
+
+        if (isSwipingRow && dx <= -95) {
+            const id = row.getAttribute('data-exp-id');
+            if (id) {
+                triggerHaptic(18);
+                deleteExpense(id);
+            }
+        }
+        isSwipingRow = false;
+        currentDx = 0;
     }, { passive: true });
 }

@@ -43,7 +43,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=33" rel="stylesheet">
+    <link href="static/css/style.css?v=38" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -211,6 +211,10 @@
 
         <!-- Main Content Shell -->
         <main class="main-content">
+            <!-- Mobile Pull-to-Refresh Indicator -->
+            <div id="ptr-indicator" class="d-lg-none text-center text-primary small fw-semibold" style="height: 0; overflow: hidden; transition: height 0.2s ease;">
+                <div class="py-2"><i class="bi bi-arrow-clockwise me-1" id="ptr-icon"></i><span id="ptr-text">Pull to refresh</span></div>
+            </div>
 
             <!-- ========================================== -->
             <!-- VIEW 1: LANDING / WELCOME (Mobile Onboarding) -->
@@ -646,7 +650,7 @@
                                 <!-- Category Budgets Sub-section -->
                                 <div class="d-flex justify-content-between align-items-center mb-2">
                                     <span class="fw-bold small">Category Spending Limits</span>
-                                    <a href="#" onclick="navigate('settings'); return false;"
+                                    <a href="#" onclick="navigate('settings'); switchSettingsTab('budgets'); return false;"
                                         class="small text-decoration-none">Edit Limits</a>
                                 </div>
                                 <div id="dash-category-budgets" class="row g-2"></div>
@@ -931,23 +935,41 @@
                             <form id="expenseForm" onsubmit="handleSaveExpense(event)">
                                 <input type="hidden" id="expense-edit-id" value="">
 
+                                <!-- AI Receipt / UPI Screenshot Scanner -->
+                                <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap p-2 px-3 rounded-3 bg-body-tertiary border mb-3">
+                                    <div class="small min-w-0">
+                                        <div class="fw-bold text-primary"><i class="bi bi-upc-scan me-1"></i>Scan Receipt / UPI</div>
+                                        <div class="text-muted text-truncate" style="font-size: 0.72rem;" id="receipt-scan-status">Auto-fill amount, date &amp; category with AI</div>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill scan-receipt-btn"
+                                            onclick="openReceiptCameraModal()" title="Request camera permission &amp; snap receipt">
+                                            <i class="bi bi-camera-fill me-1"></i>Camera
+                                        </button>
+                                        <label class="btn btn-sm btn-outline-secondary rounded-pill mb-0 scan-receipt-btn" style="cursor: pointer;" title="Choose from gallery or files">
+                                            <i class="bi bi-images me-1"></i>Gallery
+                                            <input type="file" id="receipt-file-input" accept="image/*" class="d-none" onchange="handleReceiptScan(event)">
+                                        </label>
+                                    </div>
+                                </div>
+
                                 <!-- Amount Hero Box -->
                                 <div class="p-3 rounded-4 bg-light border mb-3">
-                                    <label class="form-label small fw-semibold text-muted mb-1">Amount (₹)</label>
+                                    <label class="form-label small fw-semibold text-muted mb-1">Amount (<span class="currency-sym">₹</span>)</label>
                                     <div class="input-group input-group-lg">
-                                        <span class="input-group-text bg-transparent border-0 fw-bold fs-3 text-primary ps-0">₹</span>
+                                        <span class="input-group-text bg-transparent border-0 fw-bold fs-3 text-primary ps-0 currency-sym">₹</span>
                                         <input type="number" step="0.01" min="0.01" class="form-control bg-transparent border-0 shadow-none fw-bold fs-2 ps-1"
                                             id="expense-amount" placeholder="0.00" required>
                                     </div>
                                     <div class="d-flex flex-wrap gap-1 mt-2 pt-2 border-top">
                                         <button type="button" class="btn btn-outline-primary btn-sm rounded-pill py-1 px-3"
-                                            onclick="adjustAmount(100)">+₹100</button>
+                                            onclick="adjustAmount(100)">+<span class="currency-sym">₹</span>100</button>
                                         <button type="button" class="btn btn-outline-primary btn-sm rounded-pill py-1 px-3"
-                                            onclick="adjustAmount(200)">+₹200</button>
+                                            onclick="adjustAmount(200)">+<span class="currency-sym">₹</span>200</button>
                                         <button type="button" class="btn btn-outline-primary btn-sm rounded-pill py-1 px-3"
-                                            onclick="adjustAmount(500)">+₹500</button>
+                                            onclick="adjustAmount(500)">+<span class="currency-sym">₹</span>500</button>
                                         <button type="button" class="btn btn-outline-primary btn-sm rounded-pill py-1 px-3"
-                                            onclick="adjustAmount(1000)">+₹1,000</button>
+                                            onclick="adjustAmount(1000)">+<span class="currency-sym">₹</span>1,000</button>
                                         <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill py-1 px-3 ms-auto"
                                             onclick="document.getElementById('expense-amount').value = ''">Clear</button>
                                     </div>
@@ -1048,6 +1070,9 @@
                             </button>
                             <button class="btn btn-outline-secondary btn-sm" onclick="exportExpensesCSV()">
                                 <i class="bi bi-download me-1"></i> CSV
+                            </button>
+                            <button class="btn btn-outline-danger btn-sm" onclick="exportMonthlyPDF()">
+                                <i class="bi bi-file-earmark-pdf me-1"></i> PDF
                             </button>
                         </div>
                     </div>
@@ -1647,9 +1672,18 @@
                                         required>
                                 </div>
                                 <div class="mb-3">
-                                    <label class="form-label small fw-semibold">Monthly Income (₹)</label>
+                                    <label class="form-label small fw-semibold">Currency</label>
+                                    <select class="form-select form-select-sm" id="settings-currency" onchange="handleCurrencyChange(this.value)">
+                                        <option value="₹">₹ INR — Indian Rupee</option>
+                                        <option value="$">$ USD — US Dollar</option>
+                                        <option value="€">€ EUR — Euro</option>
+                                        <option value="£">£ GBP — British Pound</option>
+                                    </select>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label small fw-semibold">Monthly Income (<span class="currency-sym">₹</span>)</label>
                                     <div class="input-group input-group-sm">
-                                        <span class="input-group-text">₹</span>
+                                        <span class="input-group-text currency-sym">₹</span>
                                         <input type="number" step="100" class="form-control" id="settings-income"
                                             required>
                                     </div>
@@ -1811,6 +1845,9 @@
                             <div class="d-flex flex-wrap gap-2">
                                 <button class="btn btn-outline-primary btn-sm" onclick="exportExpensesCSV()">
                                     <i class="bi bi-file-earmark-spreadsheet me-1"></i> Export CSV
+                                </button>
+                                <button class="btn btn-outline-danger btn-sm" onclick="exportMonthlyPDF()">
+                                    <i class="bi bi-file-earmark-pdf me-1"></i> Monthly PDF Statement
                                 </button>
                                 <button class="btn btn-outline-secondary btn-sm" onclick="exportExpensesJSON()">
                                     <i class="bi bi-filetype-json me-1"></i> Export JSON
@@ -2263,6 +2300,45 @@
         </div>
     </div>
 
+    <!-- Modal: Live Receipt Camera Scanner -->
+    <div class="modal fade" id="receiptCameraModal" tabindex="-1" aria-labelledby="receiptCameraModalLabel" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content shadow border-0">
+                <div class="modal-header py-2 px-3">
+                    <h6 class="modal-title fw-bold" id="receiptCameraModalLabel">
+                        <i class="bi bi-camera-fill text-primary me-2"></i>Camera Receipt Scanner
+                    </h6>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close" onclick="stopReceiptCameraStream()"></button>
+                </div>
+                <div class="modal-body p-3 text-center">
+                    <div id="camera-permission-prompt" class="py-4">
+                        <div class="fs-1 text-primary mb-2"><i class="bi bi-camera-video"></i></div>
+                        <h6 class="fw-bold mb-1">Camera Permission Required</h6>
+                        <p class="text-muted small mb-3" id="camera-permission-msg">
+                            Please allow camera access when prompted so we can scan your receipt or bill.
+                        </p>
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3" onclick="requestCameraAccess()">
+                            <i class="bi bi-shield-check me-1"></i>Allow Camera Access
+                        </button>
+                    </div>
+                    <div id="camera-viewfinder-wrap" class="d-none">
+                        <div class="rounded-3 overflow-hidden bg-dark mb-3 position-relative" style="max-height: 360px;">
+                            <video id="receipt-camera-video" autoplay playsinline muted class="w-100" style="max-height: 360px; object-fit: cover;"></video>
+                        </div>
+                        <div class="d-flex justify-content-center gap-2">
+                            <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill px-3" data-bs-dismiss="modal" onclick="stopReceiptCameraStream()">
+                                Cancel
+                            </button>
+                            <button type="button" class="btn btn-primary btn-sm rounded-pill px-4 fw-semibold" onclick="captureReceiptFromCamera()">
+                                <i class="bi bi-camera me-1"></i>Capture &amp; Scan
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal: Password Verification to Clear All Expenses -->
     <div class="modal fade" id="clearExpensesPasswordModal" tabindex="-1"
         aria-labelledby="clearExpensesPasswordModalLabel" aria-hidden="true">
@@ -2320,7 +2396,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script src="static/js/app.js?v=33"></script>
+    <script src="static/js/app.js?v=38"></script>
 </body>
 
 </html>
