@@ -71,7 +71,9 @@ const state = {
         category: "",
         type: "",
         search: "",
-        dateRange: "all"
+        dateRange: "all",
+        dateFrom: "",
+        dateTo: ""
     },
     guardrail_enabled: true,
     pendingExpense: null
@@ -97,13 +99,17 @@ window.addEventListener('beforeinstallprompt', (e) => {
     e.preventDefault();
     deferredPrompt = e;
     const installBtn = document.getElementById('btn-install-app');
+    const drawerInstallBtn = document.getElementById('drawer-install-app-btn');
     if (installBtn) installBtn.classList.remove('d-none');
+    if (drawerInstallBtn) drawerInstallBtn.classList.remove('d-none');
 });
 
 window.addEventListener('appinstalled', () => {
     deferredPrompt = null;
     const installBtn = document.getElementById('btn-install-app');
+    const drawerInstallBtn = document.getElementById('drawer-install-app-btn');
     if (installBtn) installBtn.classList.add('d-none');
+    if (drawerInstallBtn) drawerInstallBtn.classList.add('d-none');
 });
 
 async function promptInstallApp() {
@@ -116,7 +122,17 @@ async function promptInstallApp() {
     }
     deferredPrompt = null;
     const installBtn = document.getElementById('btn-install-app');
+    const drawerInstallBtn = document.getElementById('drawer-install-app-btn');
     if (installBtn) installBtn.classList.add('d-none');
+    if (drawerInstallBtn) drawerInstallBtn.classList.add('d-none');
+}
+
+function closeMobileDrawer() {
+    const drawerEl = document.getElementById('mobileLeftDrawer');
+    if (drawerEl && typeof bootstrap !== 'undefined' && bootstrap.Offcanvas) {
+        const instance = bootstrap.Offcanvas.getInstance(drawerEl);
+        if (instance) instance.hide();
+    }
 }
 
 function triggerHaptic(ms = 10) {
@@ -385,15 +401,27 @@ function initNetworkListeners() {
 function updateNetworkStatus() {
     const isOnline = navigator.onLine;
     const badge = document.getElementById('network-status');
-    if (!badge) return;
+    const drawerBadge = document.getElementById('drawer-network-badge');
 
     if (isOnline) {
-        badge.className = 'badge rounded-pill bg-light text-dark py-1 px-2 border';
-        badge.innerHTML = '<i class="bi bi-wifi text-success"></i><span class="d-none d-sm-inline ms-1">Online</span>';
+        if (badge) {
+            badge.className = 'badge rounded-pill bg-light text-dark py-1 px-2 border d-none d-lg-inline-flex align-items-center';
+            badge.innerHTML = '<i class="bi bi-wifi text-success"></i><span class="d-none d-lg-inline ms-1">Online</span>';
+        }
+        if (drawerBadge) {
+            drawerBadge.className = 'badge bg-success-subtle text-success border border-success-subtle';
+            drawerBadge.textContent = 'Online';
+        }
         syncOfflineQueue();
     } else {
-        badge.className = 'badge rounded-pill bg-warning-subtle text-warning py-1 px-2 border border-warning';
-        badge.innerHTML = '<i class="bi bi-wifi-off"></i><span class="d-none d-sm-inline ms-1">Offline</span>';
+        if (badge) {
+            badge.className = 'badge rounded-pill bg-warning-subtle text-warning py-1 px-2 border border-warning d-none d-lg-inline-flex align-items-center';
+            badge.innerHTML = '<i class="bi bi-wifi-off"></i><span class="d-none d-lg-inline ms-1">Offline</span>';
+        }
+        if (drawerBadge) {
+            drawerBadge.className = 'badge bg-warning-subtle text-warning border border-warning-subtle';
+            drawerBadge.textContent = 'Offline';
+        }
         showToast("You are offline. Data saved locally and will sync once reconnected.", "warning");
     }
 }
@@ -441,10 +469,19 @@ function initTheme() {
 function setTheme(theme) {
     const body = document.getElementById('app-body');
     const themeIcon = document.getElementById('theme-icon');
+    const drawerThemeIcon = document.getElementById('drawer-theme-icon');
+    const drawerThemeLabel = document.getElementById('drawer-theme-label');
+
     body.setAttribute('data-bs-theme', theme);
     localStorage.setItem('theme', theme);
     if (themeIcon) {
         themeIcon.className = theme === 'dark' ? 'bi bi-sun' : 'bi bi-moon-stars';
+    }
+    if (drawerThemeIcon) {
+        drawerThemeIcon.className = theme === 'dark' ? 'bi bi-sun text-warning' : 'bi bi-moon-stars text-warning';
+    }
+    if (drawerThemeLabel) {
+        drawerThemeLabel.textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
     }
     if (typeof Chart !== 'undefined') {
         Chart.defaults.color = theme === 'dark' ? '#cbd5e1' : '#64748b';
@@ -490,6 +527,26 @@ function navigate(viewName, params = {}) {
         triggerHaptic(8);
     }
     state.activeView = viewName;
+
+    // Update Mobile Top Bar Tab Title
+    const navTitleEl = document.getElementById('nav-brand-title');
+    const navSubEl = document.getElementById('nav-brand-subtitle');
+    const tabTitles = {
+        'landing': 'MyExpenses',
+        'auth': params.mode === 'register' ? 'Create Account' : 'Sign In',
+        'dashboard': 'Dashboard',
+        'expenses': 'Expenses',
+        'reports': 'Analytics',
+        'ai': 'AI Advisor',
+        'add-expense': params.editMode ? 'Edit Expense' : 'Add Expense',
+        'settings': 'Settings'
+    };
+    if (navTitleEl) {
+        navTitleEl.textContent = tabTitles[viewName] || 'MyExpenses';
+    }
+    if (navSubEl) {
+        navSubEl.textContent = viewName === 'landing' ? 'Track. Plan. Save.' : 'MyExpenses';
+    }
 
     document.querySelectorAll('.app-view').forEach(view => {
         view.classList.add('d-none');
@@ -1339,10 +1396,18 @@ function updateUserUI() {
     const nameEl = document.getElementById('nav-user-name');
     const emailEl = document.getElementById('nav-user-email');
     const dashNameEl = document.getElementById('dash-user-name');
+    const drawerNameEl = document.getElementById('drawer-user-name');
+    const drawerEmailEl = document.getElementById('drawer-user-email');
 
-    if (nameEl) nameEl.textContent = state.profile.username || 'User';
+    const displayName = state.profile.username || 'User';
+    const isGuest = !state.user || state.user.isGuest;
+    const displayEmail = state.profile.email || (isGuest ? 'Local Device Mode' : '');
+
+    if (nameEl) nameEl.textContent = displayName;
     if (emailEl) emailEl.textContent = state.profile.email || '';
-    if (dashNameEl) dashNameEl.textContent = state.profile.username || 'User';
+    if (dashNameEl) dashNameEl.textContent = displayName;
+    if (drawerNameEl) drawerNameEl.textContent = displayName;
+    if (drawerEmailEl) drawerEmailEl.textContent = displayEmail;
 
     const setUsername = document.getElementById('settings-username');
     const setCurrency = document.getElementById('settings-currency');
@@ -1538,6 +1603,7 @@ function renderDashboard() {
     }
 
     // Sub-components
+    renderOnboardingChecklist();
     renderCategoryBudgets(categoryMonthTotals);
     renderSubscriptions();
     renderWishlist();
@@ -1546,6 +1612,65 @@ function renderDashboard() {
     renderDashboardCharts(categoryMonthTotals);
     renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthlyWants, savings, savingsRate, categoryMonthTotals, safeDailySpend);
     switchAdvisorTab(state.activeAdvisorTab || '503020');
+}
+
+function renderOnboardingChecklist() {
+    const card = document.getElementById('dash-onboarding-card');
+    if (!card) return;
+    if (localStorage.getItem('myexpenses_onboarding_dismissed') === '1') {
+        card.classList.add('d-none');
+        return;
+    }
+
+    const hasIncome = (Number(state.profile.monthly_income) || 0) > 0;
+    const hasExpense = (state.expenses || []).length > 0;
+    const hasBudget = Object.keys(state.budgets || {}).length > 0;
+    const doneCount = [hasIncome, hasExpense, hasBudget].filter(Boolean).length;
+
+    if (doneCount === 3) {
+        card.classList.add('d-none');
+        return;
+    }
+
+    card.classList.remove('d-none');
+    const countEl = document.getElementById('onboard-progress-count');
+    if (countEl) countEl.textContent = doneCount;
+
+    const updateStep = (iconId, boxId, done) => {
+        const icon = document.getElementById(iconId);
+        const box = document.getElementById(boxId);
+        if (icon) {
+            icon.className = done ? 'bi bi-check-circle-fill text-success me-1' : 'bi bi-circle text-muted me-1';
+        }
+        if (box) {
+            box.classList.toggle('border-success', done);
+            box.classList.toggle('opacity-75', done);
+        }
+    };
+
+    updateStep('onboard-icon-income', 'onboard-step-income', hasIncome);
+    updateStep('onboard-icon-expense', 'onboard-step-expense', hasExpense);
+    updateStep('onboard-icon-budget', 'onboard-step-budget', hasBudget);
+}
+
+function dismissOnboardingCard() {
+    try { localStorage.setItem('myexpenses_onboarding_dismissed', '1'); } catch (e) {}
+    const card = document.getElementById('dash-onboarding-card');
+    if (card) card.classList.add('d-none');
+}
+
+function renderMobileGestureTip() {
+    const tip = document.getElementById('mobile-gesture-tip');
+    if (!tip) return;
+    const dismissed = localStorage.getItem('myexpenses_gesture_tip_dismissed') === '1';
+    const hasExpenses = (state.expenses || []).length > 0;
+    tip.classList.toggle('d-none', dismissed || !hasExpenses);
+}
+
+function dismissMobileGestureTip() {
+    try { localStorage.setItem('myexpenses_gesture_tip_dismissed', '1'); } catch (e) {}
+    const tip = document.getElementById('mobile-gesture-tip');
+    if (tip) tip.classList.add('d-none');
 }
 
 let dashTrendChart = null;
@@ -2247,16 +2372,21 @@ function updateNetWorthDisplay() {
     const totalDebts = (Number(nw.cards) || 0) + (Number(nw.personal) || 0) + (Number(nw.vehicle) || 0) + (Number(nw.home) || 0);
     const netWorth = totalAssets - totalDebts;
 
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+
     const navPill = document.getElementById('nav-networth-val');
-    if (navPill) navPill.textContent = `₹${netWorth.toLocaleString('en-IN', { maximumFractionDigits: 0 })}`;
+    if (navPill) navPill.textContent = `${sym}${netWorth.toLocaleString(loc, { maximumFractionDigits: 0 })}`;
+    const drawerNW = document.getElementById('drawer-networth-val');
+    if (drawerNW) drawerNW.textContent = `${sym}${netWorth.toLocaleString(loc, { maximumFractionDigits: 0 })}`;
 
     const repNW = document.getElementById('rep-networth-display');
     const repAssets = document.getElementById('rep-assets-display');
     const repDebts = document.getElementById('rep-liabilities-display');
 
-    if (repNW) repNW.textContent = `₹${netWorth.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-    if (repAssets) repAssets.textContent = `₹${totalAssets.toLocaleString('en-IN')}`;
-    if (repDebts) repDebts.textContent = `₹${totalDebts.toLocaleString('en-IN')}`;
+    if (repNW) repNW.textContent = `${sym}${netWorth.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
+    if (repAssets) repAssets.textContent = `${sym}${totalAssets.toLocaleString(loc)}`;
+    if (repDebts) repDebts.textContent = `${sym}${totalDebts.toLocaleString(loc)}`;
 }
 
 function showNetWorthModal() {
@@ -3390,8 +3520,6 @@ function askAiQuestion(promptText) {
 async function submitAiQuery() {
     const input = document.getElementById('ai-query-input');
     const btn = document.getElementById('btn-ai-submit');
-    const resBox = document.getElementById('ai-response-box');
-    const resContent = document.getElementById('ai-response-content');
     const thread = document.getElementById('ai-chat-thread');
 
     if (!input) return;
@@ -3435,10 +3563,6 @@ async function submitAiQuery() {
         thread.scrollTop = thread.scrollHeight;
     }
 
-    if (resBox) resBox.classList.remove('d-none');
-    if (resContent) {
-        resContent.innerHTML = '<span class="spinner-border spinner-border-sm me-2 text-primary"></span>Analyzing your real transactions and financial balance sheet...';
-    }
     if (btn) btn.disabled = true;
 
     const ctx = buildFinancialContextPayload();
@@ -3506,8 +3630,6 @@ Answer the user's question directly, practically, and with exact numbers from th
             thread.appendChild(botDiv);
             thread.scrollTop = thread.scrollHeight;
         }
-
-        if (resContent) resContent.innerHTML = aiResponseHtml;
     }
 }
 
@@ -4164,10 +4286,56 @@ function renderRecentExpensesTable() {
 // ==========================================
 // All Expenses Table & Filters
 // ==========================================
+function toggleExpenseFilters() {
+    const toolbar = document.getElementById('expenses-filter-toolbar');
+    const btn = document.getElementById('btn-toggle-expense-filters');
+    if (!toolbar) return;
+    const isHidden = toolbar.classList.toggle('d-none');
+    if (btn) {
+        btn.classList.toggle('active', !isHidden);
+    }
+    triggerHaptic(8);
+}
+
+function updateActiveFilterBadge() {
+    const dot = document.getElementById('active-filter-dot');
+    if (!dot) return;
+    const { category, type, search, dateFrom, dateTo } = state.filter;
+    const hasActive = Boolean(category || type || search || dateFrom || dateTo);
+    dot.classList.toggle('d-none', !hasActive);
+}
+
 function setDateRangeFilter(range, btnEl) {
     state.filter.dateRange = range;
+    state.filter.dateFrom = '';
+    state.filter.dateTo = '';
+    const fromEl = document.getElementById('filter-date-from');
+    const toEl = document.getElementById('filter-date-to');
+    if (fromEl) fromEl.value = '';
+    if (toEl) toEl.value = '';
     document.querySelectorAll('.date-filter-btn').forEach(btn => btn.classList.remove('active'));
     if (btnEl) btnEl.classList.add('active');
+    renderExpensesTable();
+}
+
+function applyCustomDateRange() {
+    const fromEl = document.getElementById('filter-date-from');
+    const toEl = document.getElementById('filter-date-to');
+    const dateFrom = fromEl ? fromEl.value : '';
+    const dateTo = toEl ? toEl.value : '';
+
+    state.filter.dateFrom = dateFrom;
+    state.filter.dateTo = dateTo;
+
+    if (dateFrom || dateTo) {
+        state.filter.dateRange = 'custom';
+        document.querySelectorAll('.date-filter-btn').forEach(btn => btn.classList.remove('active'));
+    } else {
+        state.filter.dateRange = 'all';
+        document.querySelectorAll('.date-filter-btn').forEach(btn => {
+            btn.classList.toggle('active', btn.getAttribute('data-range') === 'all');
+        });
+    }
     renderExpensesTable();
 }
 
@@ -4182,7 +4350,11 @@ function resetFilters() {
     document.getElementById('filter-category').value = '';
     document.getElementById('filter-type').value = '';
     document.getElementById('filter-search').value = '';
-    state.filter = { category: '', type: '', search: '', dateRange: 'all' };
+    const fromEl = document.getElementById('filter-date-from');
+    const toEl = document.getElementById('filter-date-to');
+    if (fromEl) fromEl.value = '';
+    if (toEl) toEl.value = '';
+    state.filter = { category: '', type: '', search: '', dateRange: 'all', dateFrom: '', dateTo: '' };
     document.querySelectorAll('.date-filter-btn').forEach(btn => {
         btn.classList.toggle('active', btn.getAttribute('data-range') === 'all');
     });
@@ -4281,8 +4453,10 @@ async function deleteSelectedExpenses() {
 }
 
 function renderExpensesTable() {
+    renderMobileGestureTip();
+    updateActiveFilterBadge();
     const listContainer = document.getElementById('expenses-full-list');
-    const { category, type, search, dateRange } = state.filter;
+    const { category, type, search, dateRange, dateFrom, dateTo } = state.filter;
 
     // Prune any selected IDs that no longer exist
     const existingIds = new Set(state.expenses.map(e => e.id));
@@ -4318,6 +4492,10 @@ function renderExpensesTable() {
             const targetMonth = currentMonth === 0 ? 11 : currentMonth - 1;
             const targetYear = currentMonth === 0 ? currentYear - 1 : currentYear;
             if (expDate.getMonth() !== targetMonth || expDate.getFullYear() !== targetYear) return false;
+        } else if (dateRange === 'custom') {
+            const expDateStr = (exp.date || '').slice(0, 10);
+            if (dateFrom && expDateStr < dateFrom) return false;
+            if (dateTo && expDateStr > dateTo) return false;
         }
 
         return true;
@@ -5502,6 +5680,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (unauthControls) unauthControls.classList.add('d-none');
                 if (authDropdown) authDropdown.classList.remove('d-none');
                 if (bottomNav) bottomNav.classList.remove('d-none');
+                const drawerUnauth = document.getElementById('drawer-unauth-actions');
+                const drawerAuth = document.getElementById('drawer-auth-actions');
+                if (drawerUnauth) drawerUnauth.classList.add('d-none');
+                if (drawerAuth) drawerAuth.classList.remove('d-none');
+                updateUserUI();
 
                 setupUserDataListeners(user.uid);
                 syncLocalDataToCloud(user.uid);
@@ -5515,6 +5698,11 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (unauthControls) unauthControls.classList.remove('d-none');
                 if (authDropdown) authDropdown.classList.add('d-none');
                 if (bottomNav) bottomNav.classList.remove('d-none');
+                const drawerUnauth = document.getElementById('drawer-unauth-actions');
+                const drawerAuth = document.getElementById('drawer-auth-actions');
+                if (drawerUnauth) drawerUnauth.classList.remove('d-none');
+                if (drawerAuth) drawerAuth.classList.add('d-none');
+                updateUserUI();
 
                 const isReturningUser = Boolean(
                     localStorage.getItem(STORAGE_KEYS.VISITED) ||

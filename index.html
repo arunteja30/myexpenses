@@ -43,7 +43,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=38" rel="stylesheet">
+    <link href="static/css/style.css?v=50" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -97,15 +97,22 @@
         <!-- Top Navigation (Native App Bar) -->
         <nav class="navbar fixed-top shadow-sm px-2 px-sm-3" id="main-navbar">
             <div class="d-flex align-items-center justify-content-between w-100 gap-2">
-                <!-- App Brand (Mobile only since desktop has sidebar) -->
-                <div class="d-flex d-lg-none align-items-center gap-2 min-w-0" onclick="navigate('dashboard');" style="cursor: pointer;">
-                    <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center shadow-sm flex-shrink-0"
-                        style="width: 34px; height: 34px;">
-                        <i class="bi bi-leaf-fill fs-6"></i>
-                    </div>
-                    <div class="min-w-0">
-                        <span class="fw-bold fs-6 lh-1 d-block text-truncate" id="nav-brand-title">MyExpenses</span>
-                        <small class="text-muted d-none d-sm-block" style="font-size: 0.65rem;">Track. Plan. Save.</small>
+                <!-- App Brand + Hamburger Menu (Mobile only since desktop has sidebar) -->
+                <div class="d-flex d-lg-none align-items-center gap-2 min-w-0">
+                    <button class="btn btn-sm btn-light border rounded-circle d-flex align-items-center justify-content-center flex-shrink-0"
+                        type="button" data-bs-toggle="offcanvas" data-bs-target="#mobileLeftDrawer"
+                        aria-controls="mobileLeftDrawer" aria-label="Open menu" style="width: 34px; height: 34px;">
+                        <i class="bi bi-list fs-5"></i>
+                    </button>
+                    <div class="d-flex align-items-center gap-2 min-w-0" onclick="navigate('dashboard');" style="cursor: pointer;">
+                        <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center shadow-sm flex-shrink-0"
+                            style="width: 32px; height: 32px;">
+                            <i class="bi bi-leaf-fill" style="font-size: 0.9rem;"></i>
+                        </div>
+                        <div class="min-w-0">
+                            <span class="fw-bold fs-6 lh-1 d-block text-truncate" id="nav-brand-title">MyExpenses</span>
+                            <small class="text-muted d-block lh-1 mt-1" id="nav-brand-subtitle" style="font-size: 0.65rem;">Track. Plan. Save.</small>
+                        </div>
                     </div>
                 </div>
 
@@ -118,8 +125,8 @@
                     </div>
                 </div>
 
-                <!-- Right side Controls -->
-                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                <!-- Right side Controls (Desktop only - mobile uses Left Drawer) -->
+                <div class="d-none d-lg-flex align-items-center gap-1 flex-shrink-0">
                     <!-- Install PWA App Pill (visible when installable) -->
                     <button id="btn-install-app" class="btn btn-sm btn-success rounded-pill px-2 py-1 d-none"
                         onclick="promptInstallApp()" title="Install as Mobile App" style="font-size: 0.72rem;">
@@ -133,34 +140,34 @@
                         <i class="bi bi-safe me-1"></i><strong id="nav-networth-val">₹0</strong>
                     </span>
 
-                    <!-- Live Network Status Pill -->
-                    <span id="network-status" class="badge rounded-pill bg-light text-dark py-1 px-2 border d-none d-sm-inline-flex align-items-center"
+                    <!-- Live Network Status Pill (Desktop) -->
+                    <span id="network-status" class="badge rounded-pill bg-light text-dark py-1 px-2 border d-none d-lg-inline-flex align-items-center"
                         title="Network status" style="font-size: 0.72rem;">
                         <i class="bi bi-wifi text-success"></i>
                     </span>
 
-                    <!-- Theme Toggle Button -->
-                    <button class="btn btn-sm btn-light border py-1 px-2 rounded-circle" onclick="toggleTheme()"
+                    <!-- Theme Toggle Button (Desktop - moved to Left Drawer on mobile) -->
+                    <button class="btn btn-sm btn-light border py-1 px-2 rounded-circle d-none d-lg-inline-flex align-items-center justify-content-center" onclick="toggleTheme()"
                         title="Toggle theme" style="width: 32px; height: 32px;">
                         <i class="bi bi-moon-stars" id="theme-icon" style="font-size: 0.85rem;"></i>
                     </button>
 
-                    <!-- Quick Settings Button -->
-                    <button class="btn btn-sm btn-light border py-1 px-2 rounded-circle nav-page-btn" data-view="settings" onclick="navigate('settings')"
+                    <!-- Quick Settings Button (Desktop - moved to Left Drawer on mobile) -->
+                    <button class="btn btn-sm btn-light border py-1 px-2 rounded-circle nav-page-btn d-none d-lg-inline-flex align-items-center justify-content-center" data-view="settings" onclick="navigate('settings')"
                         title="Settings & Profile" style="width: 32px; height: 32px;">
                         <i class="bi bi-gear" style="font-size: 0.85rem;"></i>
                     </button>
 
-                    <!-- Unauthenticated button -->
-                    <div id="nav-unauth-controls">
+                    <!-- Unauthenticated button (Desktop - moved to Left Drawer on mobile) -->
+                    <div id="nav-unauth-controls" class="d-none d-lg-block">
                         <button class="btn btn-primary btn-sm fw-semibold py-1 px-2" onclick="navigate('auth');"
                             style="font-size: 0.75rem;">
                             Sign In
                         </button>
                     </div>
 
-                    <!-- Authenticated user dropdown -->
-                    <div id="nav-user-dropdown" class="dropdown d-none">
+                    <!-- Authenticated user dropdown (Desktop) -->
+                    <div id="nav-user-dropdown" class="dropdown d-none d-lg-block">
                         <button class="btn btn-light btn-sm border-0 d-flex align-items-center p-1 rounded-circle"
                             type="button" data-bs-toggle="dropdown" style="width: 32px; height: 32px;">
                             <i class="bi bi-person-circle fs-5 text-primary"></i>
@@ -196,6 +203,90 @@
                 </div>
             </div>
         </nav>
+
+        <!-- Mobile Left Navigation Drawer (for Top Bar Options & Quick Actions) -->
+        <div class="offcanvas offcanvas-start d-lg-none" tabindex="-1" id="mobileLeftDrawer" aria-labelledby="mobileLeftDrawerLabel" style="width: 285px;">
+            <div class="offcanvas-header border-bottom py-3">
+                <div class="d-flex align-items-center gap-2 min-w-0">
+                    <div class="rounded-circle bg-primary text-white d-flex align-items-center justify-content-center shadow-sm flex-shrink-0" style="width: 38px; height: 38px;">
+                        <i class="bi bi-leaf-fill"></i>
+                    </div>
+                    <div class="min-w-0">
+                        <div class="fw-bold text-truncate" id="drawer-user-name">Guest User</div>
+                        <div class="text-muted text-truncate" style="font-size: 0.72rem;" id="drawer-user-email">Local Device Mode</div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+            </div>
+            <div class="offcanvas-body d-flex flex-column p-3">
+                <!-- Quick Transaction Search -->
+                <div class="input-group input-group-sm bg-body-tertiary rounded-pill border px-2 py-1 mb-3">
+                    <span class="input-group-text bg-transparent border-0 text-muted"><i class="bi bi-search"></i></span>
+                    <input type="text" class="form-control bg-transparent border-0 shadow-none" id="drawer-search-input"
+                        placeholder="Search transactions..." onkeydown="if(event.key==='Enter'){ searchFromTopBar(this.value); closeMobileDrawer(); }">
+                </div>
+
+                <!-- Main Navigation -->
+                <div class="small text-muted fw-semibold text-uppercase mb-2 px-2" style="font-size: 0.68rem; letter-spacing: 0.5px;">Navigation</div>
+                <div class="list-group list-group-flush mb-3">
+                    <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('dashboard'); closeMobileDrawer(); return false;">
+                        <i class="bi bi-grid-1x2 text-primary"></i><span>Dashboard</span>
+                    </a>
+                    <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('expenses'); closeMobileDrawer(); return false;">
+                        <i class="bi bi-receipt text-primary"></i><span>All Expenses</span>
+                    </a>
+                    <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('reports'); closeMobileDrawer(); return false;">
+                        <i class="bi bi-pie-chart text-primary"></i><span>Analytics &amp; Net Worth</span>
+                    </a>
+                    <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('ai'); closeMobileDrawer(); return false;">
+                        <i class="bi bi-stars text-primary"></i><span>AI Financial Advisor</span>
+                    </a>
+                    <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('settings'); closeMobileDrawer(); return false;">
+                        <i class="bi bi-gear text-primary"></i><span>Settings &amp; Profile</span>
+                    </a>
+                </div>
+
+                <!-- Top Bar Utilities -->
+                <div class="small text-muted fw-semibold text-uppercase mb-2 px-2" style="font-size: 0.68rem; letter-spacing: 0.5px;">Tools &amp; Preferences</div>
+                <div class="list-group list-group-flush mb-3">
+                    <button type="button" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center justify-content-between py-2" onclick="toggleTheme()">
+                        <span class="d-flex align-items-center gap-2"><i class="bi bi-moon-stars text-warning" id="drawer-theme-icon"></i><span id="drawer-theme-label">Dark Mode</span></span>
+                        <span class="badge bg-body-tertiary text-muted border" style="font-size: 0.65rem;">Switch</span>
+                    </button>
+                    <button type="button" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="exportMonthlyPDF(); closeMobileDrawer();">
+                        <i class="bi bi-file-earmark-pdf text-danger"></i><span>Monthly PDF Statement</span>
+                    </button>
+                    <button type="button" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="exportExpensesCSV(); closeMobileDrawer();">
+                        <i class="bi bi-file-earmark-spreadsheet text-success"></i><span>Export CSV</span>
+                    </button>
+                    <button type="button" id="drawer-install-app-btn" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2 d-none" onclick="promptInstallApp(); closeMobileDrawer();">
+                        <i class="bi bi-download text-primary"></i><span>Install Mobile App</span>
+                    </button>
+                </div>
+
+                <!-- Bottom Account & Status -->
+                <div class="mt-auto pt-3 border-top">
+                    <div class="d-flex align-items-center justify-content-between mb-2 px-1" onclick="navigate('reports'); closeMobileDrawer();" style="cursor: pointer;">
+                        <span class="small text-muted">Net Worth</span>
+                        <span class="badge bg-primary-subtle text-primary border border-primary-subtle" style="font-size: 0.72rem;" id="drawer-networth-val">₹0</span>
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between mb-2 px-1">
+                        <span class="small text-muted">Sync Status</span>
+                        <span id="drawer-network-badge" class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.68rem;">Online</span>
+                    </div>
+                    <div id="drawer-unauth-actions" class="d-grid gap-2">
+                        <button type="button" class="btn btn-primary btn-sm fw-semibold" onclick="navigate('auth', {mode: 'login'}); closeMobileDrawer();">
+                            <i class="bi bi-box-arrow-in-right me-1"></i>Sign In / Cloud Sync
+                        </button>
+                    </div>
+                    <div id="drawer-auth-actions" class="d-grid gap-2 d-none">
+                        <button type="button" class="btn btn-outline-danger btn-sm fw-semibold" onclick="logoutUser(); closeMobileDrawer();">
+                            <i class="bi bi-box-arrow-right me-1"></i>Sign Out
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
 
         <!-- Global Toast / Alert Notifications -->
         <div class="toast-container position-fixed top-0 end-0 p-3" style="z-index: 1100;">
@@ -306,6 +397,12 @@
                             </div>
                         </div>
                     </div>
+
+                    <!-- Privacy & Local-First Trust Badge -->
+                    <div class="d-flex align-items-center justify-content-center gap-2 text-muted small py-2 px-3 rounded-pill bg-body-tertiary border mx-auto" style="max-width: 480px; font-size: 0.74rem;">
+                        <i class="bi bi-shield-lock-fill text-success"></i>
+                        <span><strong>100% Private:</strong> Your data stays on your device unless you sign in to sync.</span>
+                    </div>
                 </div>
             </section>
 
@@ -382,10 +479,13 @@
                             </div>
                         </form>
 
-                        <div class="text-center">
+                        <div class="text-center mb-2">
                             <button class="btn btn-link btn-sm text-decoration-none" onclick="forgotPassword()">
                                 Forgot Password?
                             </button>
+                        </div>
+                        <div class="text-center text-muted pt-2 border-top" style="font-size: 0.72rem;">
+                            <i class="bi bi-shield-check text-success me-1"></i>Encrypted cloud sync. Prefer offline? <a href="#" onclick="navigate('dashboard'); return false;" class="text-decoration-none fw-semibold">Continue as Guest</a>
                         </div>
                     </div>
                 </div>
@@ -414,6 +514,39 @@
                             <button type="button" id="btn-dash-today" class="btn btn-sm btn-primary py-0 px-2 rounded-pill d-none" style="font-size: 0.68rem;" onclick="resetDashboardMonth()">
                                 Today
                             </button>
+                        </div>
+                    </div>
+
+                    <!-- Day-1 Getting Started Onboarding Checklist -->
+                    <div id="dash-onboarding-card" class="bento-card mb-3 d-none border-success border-opacity-25">
+                        <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+                            <div>
+                                <div class="fw-bold small text-success"><i class="bi bi-rocket-takeoff me-1"></i>Quick Setup (<span id="onboard-progress-count">0</span>/3)</div>
+                                <div class="text-muted" style="font-size: 0.72rem;">Complete these 3 steps to unlock smart insights</div>
+                            </div>
+                            <button type="button" class="btn btn-sm btn-link text-muted text-decoration-none p-0" style="font-size: 0.72rem;" onclick="dismissOnboardingCard()">
+                                Dismiss
+                            </button>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-12 col-md-4">
+                                <div id="onboard-step-income" class="p-2 rounded-3 border bg-body-tertiary d-flex align-items-center justify-content-between gap-2" style="cursor: pointer;" onclick="navigate('settings'); switchSettingsTab('profile');">
+                                    <div class="small fw-semibold text-truncate"><i class="bi bi-circle text-muted me-1" id="onboard-icon-income"></i>1. Set Monthly Income</div>
+                                    <i class="bi bi-chevron-right text-muted small"></i>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <div id="onboard-step-expense" class="p-2 rounded-3 border bg-body-tertiary d-flex align-items-center justify-content-between gap-2" style="cursor: pointer;" onclick="navigate('add-expense');">
+                                    <div class="small fw-semibold text-truncate"><i class="bi bi-circle text-muted me-1" id="onboard-icon-expense"></i>2. Log First Expense</div>
+                                    <i class="bi bi-chevron-right text-muted small"></i>
+                                </div>
+                            </div>
+                            <div class="col-12 col-md-4">
+                                <div id="onboard-step-budget" class="p-2 rounded-3 border bg-body-tertiary d-flex align-items-center justify-content-between gap-2" style="cursor: pointer;" onclick="navigate('settings'); switchSettingsTab('budgets');">
+                                    <div class="small fw-semibold text-truncate"><i class="bi bi-circle text-muted me-1" id="onboard-icon-budget"></i>3. Set a Budget Limit</div>
+                                    <i class="bi bi-chevron-right text-muted small"></i>
+                                </div>
+                            </div>
                         </div>
                     </div>
 
@@ -925,8 +1058,8 @@
                 <div class="p-2 p-sm-3 p-lg-4">
                     <div class="card border-0 shadow-sm bento-form-shell">
                         <div class="card-body p-3">
-                            <div class="d-flex justify-content-between align-items-center mb-3">
-                                <h5 class="fw-bold mb-0" id="expense-form-title">
+                            <div class="d-flex justify-content-end justify-content-lg-between align-items-center mb-3">
+                                <h5 class="fw-bold mb-0 d-none d-lg-block" id="expense-form-title">
                                     <i class="bi bi-plus-circle text-primary me-2"></i>Add Expense
                                 </h5>
                                 <button type="button" class="btn-close" onclick="navigate('dashboard')"></button>
@@ -1060,42 +1193,46 @@
             <!-- ========================================== -->
             <section id="view-expenses" class="app-view d-none">
                 <div class="p-2 p-sm-3">
-                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                        <h5 class="fw-bold mb-0">
+                    <div id="expenses-sticky-header">
+                    <div class="d-flex justify-content-between justify-content-lg-between align-items-center mb-2 flex-wrap gap-2">
+                        <h5 class="fw-bold mb-0 d-none d-lg-block">
                             <i class="bi bi-list-ul text-primary me-2"></i>All Expenses
                         </h5>
-                        <div class="d-flex gap-2">
-                            <button class="btn btn-primary btn-sm" onclick="navigate('add-expense')">
-                                <i class="bi bi-plus-lg me-1"></i> Add
+                        <div class="d-flex align-items-center justify-content-between justify-content-lg-end gap-2 w-100 w-lg-auto">
+                            <button type="button" class="btn btn-sm rounded-pill bg-body-tertiary border px-3 py-1 d-inline-flex align-items-center gap-1 position-relative fw-semibold" id="btn-toggle-expense-filters" onclick="toggleExpenseFilters()" title="Show or hide filters">
+                                <i class="bi bi-sliders2 text-primary"></i>
+                                <span>Filters</span>
+                                <span id="active-filter-dot" class="position-absolute top-0 start-100 translate-middle p-1 bg-danger border border-light rounded-circle d-none"></span>
                             </button>
-                            <button class="btn btn-outline-secondary btn-sm" onclick="exportExpensesCSV()">
-                                <i class="bi bi-download me-1"></i> CSV
-                            </button>
-                            <button class="btn btn-outline-danger btn-sm" onclick="exportMonthlyPDF()">
-                                <i class="bi bi-file-earmark-pdf me-1"></i> PDF
-                            </button>
+                            <div class="d-flex align-items-center gap-2">
+                                <button type="button" class="btn btn-sm rounded-pill bg-body-tertiary border px-3 py-1 d-inline-flex align-items-center gap-1 fw-semibold" onclick="exportExpensesCSV()" title="Export CSV">
+                                    <i class="bi bi-filetype-csv text-success"></i><span>CSV</span>
+                                </button>
+                                <button type="button" class="btn btn-sm rounded-pill bg-body-tertiary border px-3 py-1 d-inline-flex align-items-center gap-1 fw-semibold" onclick="exportMonthlyPDF()" title="Export Monthly PDF">
+                                    <i class="bi bi-file-earmark-pdf text-danger"></i><span>PDF</span>
+                                </button>
+                            </div>
                         </div>
                     </div>
 
-                    <!-- Quick Date Range Pills (Scrollable) -->
-                    <div class="nav-scroller mb-2">
-                        <div class="btn-group btn-group-sm flex-nowrap" role="group">
-                            <button type="button" class="btn btn-outline-primary active date-filter-btn text-nowrap"
+                    <!-- Quick Date Range Pills (Modern Scrollable Chips) -->
+                    <div class="nav-scroller mb-2 w-100 text-start">
+                        <div class="d-flex flex-nowrap justify-content-start gap-2 py-1" style="width: max-content; min-width: 100%;">
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 active date-filter-btn text-nowrap fw-semibold flex-shrink-0"
                                 data-range="all" onclick="setDateRangeFilter('all', this)">All Time</button>
-                            <button type="button" class="btn btn-outline-primary date-filter-btn text-nowrap"
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 date-filter-btn text-nowrap fw-semibold flex-shrink-0"
                                 data-range="today" onclick="setDateRangeFilter('today', this)">Today</button>
-                            <button type="button" class="btn btn-outline-primary date-filter-btn text-nowrap"
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 date-filter-btn text-nowrap fw-semibold flex-shrink-0"
                                 data-range="week" onclick="setDateRangeFilter('week', this)">This Week</button>
-                            <button type="button" class="btn btn-outline-primary date-filter-btn text-nowrap"
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 date-filter-btn text-nowrap fw-semibold flex-shrink-0"
                                 data-range="month" onclick="setDateRangeFilter('month', this)">This Month</button>
-                            <button type="button" class="btn btn-outline-primary date-filter-btn text-nowrap"
-                                data-range="last_month" onclick="setDateRangeFilter('last_month', this)">Last
-                                Month</button>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 date-filter-btn text-nowrap fw-semibold flex-shrink-0"
+                                data-range="last_month" onclick="setDateRangeFilter('last_month', this)">Last Month</button>
                         </div>
                     </div>
 
-                    <!-- Filter Toolbar -->
-                    <div class="card border-0 shadow-sm mb-3">
+                    <!-- Filter Toolbar (Collapsible via Filters Icon) -->
+                    <div id="expenses-filter-toolbar" class="card border-0 shadow-sm mb-3 d-none">
                         <div class="card-body p-2 p-md-3">
                             <div class="row g-2 align-items-end">
                                 <div class="col-6 col-md-3">
@@ -1125,6 +1262,16 @@
                                         <option value="wanted">Wanted (Essential)</option>
                                         <option value="unwanted">Unwanted (Avoidable)</option>
                                     </select>
+                                </div>
+
+                                <div class="col-6 col-md-3">
+                                    <label class="form-label small fw-semibold mb-1">From Date</label>
+                                    <input type="date" class="form-control form-control-sm" id="filter-date-from" onchange="applyCustomDateRange()">
+                                </div>
+
+                                <div class="col-6 col-md-3">
+                                    <label class="form-label small fw-semibold mb-1">To Date</label>
+                                    <input type="date" class="form-control form-control-sm" id="filter-date-to" onchange="applyCustomDateRange()">
                                 </div>
 
                                 <div class="col-8 col-md-4">
@@ -1160,6 +1307,13 @@
                             Total: <span id="filter-total">₹0.00</span>
                         </span>
                     </div>
+                    </div>
+
+                    <!-- Mobile Gesture Tip (Dismissible) -->
+                    <div id="mobile-gesture-tip" class="d-lg-none alert alert-info py-1 px-2 mb-2 d-flex justify-content-between align-items-center gap-2 d-none" style="font-size: 0.72rem;">
+                        <span><i class="bi bi-hand-index-thumb me-1"></i>Tip: Swipe left on a row to delete, or swipe screen edges to switch tabs.</span>
+                        <button type="button" class="btn-close btn-close-sm" style="font-size: 0.6rem;" onclick="dismissMobileGestureTip()" aria-label="Dismiss tip"></button>
+                    </div>
 
                     <!-- Responsive Expenses List -->
                     <div class="card border-0 shadow-sm">
@@ -1178,7 +1332,7 @@
             <!-- ========================================== -->
             <section id="view-reports" class="app-view d-none">
                 <div class="p-2 p-sm-3">
-                    <div class="row mb-3">
+                    <div class="row mb-3 d-none d-lg-flex">
                         <div class="col">
                             <h5 class="fw-bold mb-0">
                                 <i class="bi bi-bar-chart text-primary me-2"></i>Analytics & Net Worth
@@ -1322,12 +1476,12 @@
                             </div>
                             <div class="min-w-0">
                                 <div class="d-flex align-items-center gap-2 flex-wrap">
-                                    <h5 class="fw-bold mb-0">AI Financial Advisor</h5>
+                                    <h5 class="fw-bold mb-0 d-none d-lg-block">AI Financial Advisor</h5>
                                     <span class="badge ai-engine-pill" id="ai-diag-engine-badge">
                                         <i class="bi bi-cpu-fill me-1"></i>Built-in AI
                                     </span>
                                 </div>
-                                <div class="ai-status-subtext text-truncate">Personal Wealth Intelligence</div>
+                                <div class="ai-status-subtext text-truncate d-none d-lg-block">Personal Wealth Intelligence</div>
                             </div>
                         </div>
 
@@ -1372,7 +1526,6 @@
                                             <div class="min-w-0">
                                                 <span class="badge bg-success mb-1" id="ai-hero-grade">Fortress</span>
                                                 <h6 class="fw-bold mb-0">Financial Health</h6>
-                                                <div class="text-muted small" style="font-size: 0.74rem;">Composite score</div>
                                                 <button class="btn btn-primary btn-sm rounded-pill mt-2 py-1 px-3 fw-semibold shadow-xs text-nowrap" onclick="runAiSpendingAudit()" id="btn-run-ai-audit">
                                                     <i class="bi bi-magic me-1"></i>Scan &amp; Audit
                                                 </button>
@@ -1444,9 +1597,8 @@
                                             <i class="bi bi-stars fs-5"></i>
                                         </div>
                                         <div class="flex-grow-1 min-w-0">
-                                            <div class="d-flex justify-content-between align-items-center mb-1 flex-wrap gap-1">
+                                            <div class="mb-1">
                                                 <strong class="small" id="ai-diag-title">Ready for Financial Health Audit</strong>
-                                                <span class="badge bg-body-tertiary text-primary border small" id="ai-diag-timestamp">Live Telemetry</span>
                                             </div>
                                             <div class="small text-muted" id="ai-diag-summary" style="font-size: 0.82rem; line-height: 1.5;">
                                                 Tap "Scan &amp; Audit" to analyze your real cashflow and savings runway.
@@ -1457,10 +1609,7 @@
 
                                 <div class="bento-card flex-grow-1">
                                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                                        <div>
-                                            <h6 class="fw-bold mb-0 small"><i class="bi bi-pie-chart text-primary me-2"></i>50/30/20 Distribution</h6>
-                                            <div class="text-muted" style="font-size: 0.7rem;">Needs (≤50%) • Wants (≤30%) • Savings (≥20%)</div>
-                                        </div>
+                                        <h6 class="fw-bold mb-0 small"><i class="bi bi-pie-chart text-primary me-2"></i>50/30/20 Distribution</h6>
                                         <button class="btn btn-sm btn-link text-primary p-0 text-decoration-none text-nowrap" onclick="openAiPageWithQuestion('Analyze my 50/30/20 budget breakdown and recommend adjustments.'); return false;" style="font-size: 0.74rem;">
                                             Ask Copilot <i class="bi bi-arrow-right"></i>
                                         </button>
@@ -1482,11 +1631,7 @@
                             <div class="bento-span-7">
                                 <div class="bento-card h-100">
                                     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
-                                        <div class="min-w-0">
-                                            <h6 class="fw-bold mb-0 small"><i class="bi bi-calculator text-primary me-2"></i>Purchase Feasibility Simulator</h6>
-                                            <div class="text-muted text-truncate" style="font-size: 0.72rem;">Slide an amount or type an item to test cashflow impact.</div>
-                                        </div>
-                                        <span class="badge bg-body-tertiary text-body border small flex-shrink-0" id="sim-live-badge">🟢 Real-Time</span>
+                                        <h6 class="fw-bold mb-0 small"><i class="bi bi-calculator text-primary me-2"></i>Purchase Simulator</h6>
                                     </div>
 
                                     <!-- Controls -->
@@ -1554,69 +1699,56 @@
                     <!-- MODE 2: COPILOT CHAT (Conversational Feed)-->
                     <!-- ======================================== -->
                     <div id="ai-studio-mode-copilot" class="ai-studio-mode d-none">
-                        <div class="bento-card p-0 mb-3">
-                            <div class="py-2 px-3 border-bottom d-flex justify-content-between align-items-center">
-                                <div class="d-flex align-items-center gap-2 min-w-0">
-                                    <span class="status-indicator-dot bg-success flex-shrink-0"></span>
-                                    <span class="fw-bold small text-truncate">Advisor Chat</span>
-                                    <span id="ai-chat-engine-badge" class="badge bg-body-tertiary text-muted border small" style="font-size: 0.65rem;"><i class="bi bi-cpu me-1"></i>Built-in AI</span>
-                                    <span class="badge bg-body-tertiary text-muted border small d-none d-sm-inline" style="font-size: 0.65rem;">Active Balance Sheet</span>
-                                </div>
-                                <button class="btn btn-sm btn-link text-muted p-0 text-decoration-none flex-shrink-0" onclick="clearAiChat()" title="Reset chat history">
+                        <div class="bento-card p-2 p-sm-3 mb-0 d-flex flex-column ai-chat-shell">
+                            <div class="d-flex justify-content-between align-items-center mb-2 px-1 flex-shrink-0">
+                                <span id="ai-chat-engine-badge" class="badge bg-body-tertiary text-muted border small" style="font-size: 0.65rem;"><i class="bi bi-cpu me-1"></i>Built-in AI</span>
+                                <button class="btn btn-sm btn-link text-muted p-0 text-decoration-none flex-shrink-0" style="font-size: 0.78rem;" onclick="clearAiChat()" title="Reset chat history">
                                     <i class="bi bi-arrow-counterclockwise me-1"></i>Clear
                                 </button>
                             </div>
-                            <div class="p-3">
-                                <!-- Chat Feed Thread -->
-                                <div id="ai-chat-thread" class="ai-chat-thread mb-3 p-2 rounded-3 bg-body-tertiary">
-                                    <div class="ai-msg ai-msg-bot d-flex gap-2 mb-3">
-                                        <div class="cat-avatar cat-avatar-custom flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.95rem;">
-                                            🤖
-                                        </div>
-                                        <div class="ai-bubble-bot p-3 rounded-3 shadow-xs small" style="max-width: 85%;">
-                                            <div class="fw-bold text-primary mb-1">AI Financial Advisor</div>
-                                            <div>Hello! I am your AI Financial Copilot. I have analyzed your transactions, budgets, and savings goals. Ask me anything or tap one of the suggested prompts below!</div>
-                                        </div>
+
+                            <!-- Scrollable Chat Feed Thread -->
+                            <div id="ai-chat-thread" class="ai-chat-thread flex-grow-1 mb-2 p-2 rounded-3 bg-body-tertiary">
+                                <div class="ai-msg ai-msg-bot d-flex gap-2 mb-3">
+                                    <div class="cat-avatar cat-avatar-custom flex-shrink-0" style="width: 32px; height: 32px; font-size: 0.95rem;">
+                                        🤖
+                                    </div>
+                                    <div class="ai-bubble-bot p-3 rounded-3 shadow-xs small" style="max-width: 85%;">
+                                        <div>Hi! Ask me anything about your spending, budgets, or savings goals.</div>
                                     </div>
                                 </div>
+                            </div>
 
-                                <!-- Floating Prompt Suggestion Horizon -->
-                                <div class="mb-3">
-                                    <small class="text-muted d-block mb-1" style="font-size: 0.72rem;">Quick Prompts:</small>
-                                    <div class="chips-scroll-container d-flex flex-nowrap gap-1 pb-1">
-                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap" style="font-size: 0.72rem;"
-                                            onclick="askAiQuestion('How can I cut my expenses and save ₹5,000 this month?')">
-                                            💡 Save ₹5k this month?
-                                        </button>
-                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap" style="font-size: 0.72rem;"
-                                            onclick="askAiQuestion('Analyze my discretionary and weekend spending leaks.')">
-                                            ⚠️ Weekend leaks
-                                        </button>
-                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap" style="font-size: 0.72rem;"
-                                            onclick="askAiQuestion('Should I prioritize paying Credit Card bill or investing in Gold/SIP?')">
-                                            🪙 Gold vs CC payoff?
-                                        </button>
-                                        <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap" style="font-size: 0.72rem;"
-                                            onclick="askAiQuestion('How many months of liquid emergency runway do I currently have?')">
-                                            🛡️ Runway check
-                                        </button>
-                                    </div>
+                            <!-- Bottom Pinned Chips + Input Dock -->
+                            <div class="flex-shrink-0 pt-1">
+                                <div class="chips-scroll-container d-flex flex-nowrap gap-1 pb-2">
+                                    <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap flex-shrink-0" style="font-size: 0.72rem;"
+                                        onclick="askAiQuestion('How can I cut my expenses and save ₹5,000 this month?')">
+                                        💡 Save ₹5k?
+                                    </button>
+                                    <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap flex-shrink-0" style="font-size: 0.72rem;"
+                                        onclick="askAiQuestion('Analyze my discretionary and weekend spending leaks.')">
+                                        ⚠️ Weekend leaks
+                                    </button>
+                                    <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap flex-shrink-0" style="font-size: 0.72rem;"
+                                        onclick="askAiQuestion('Should I prioritize paying Credit Card bill or investing in Gold/SIP?')">
+                                        🪙 Gold vs CC?
+                                    </button>
+                                    <button class="btn btn-outline-secondary btn-sm py-1 px-2 rounded-pill text-nowrap flex-shrink-0" style="font-size: 0.72rem;"
+                                        onclick="askAiQuestion('How many months of liquid emergency runway do I currently have?')">
+                                        🛡️ Runway
+                                    </button>
                                 </div>
 
                                 <!-- Chat Input Dock -->
                                 <div class="ai-chat-dock d-flex align-items-center gap-2">
                                     <i class="bi bi-stars text-primary fs-5 flex-shrink-0"></i>
                                     <input type="text" class="form-control border-0 p-0 shadow-none min-w-0 flex-grow-1" id="ai-query-input"
-                                        placeholder="Ask about spending, debts, investments..."
+                                        placeholder="Message AI Advisor..."
                                         onkeydown="if(event.key === 'Enter') submitAiQuery()">
                                     <button class="btn btn-primary rounded-circle p-2 d-flex align-items-center justify-content-center flex-shrink-0" style="width: 38px; height: 38px;" type="button" onclick="submitAiQuery()" id="btn-ai-submit">
                                         <i class="bi bi-arrow-up text-white fw-bold"></i>
                                     </button>
-                                </div>
-
-                                <!-- Backward compatible hidden containers for test/script safety -->
-                                <div id="ai-response-box" class="d-none">
-                                    <div id="ai-response-content"></div>
                                 </div>
                             </div>
                         </div>
@@ -1630,7 +1762,7 @@
             <!-- ========================================== -->
             <section id="view-settings" class="app-view d-none">
                 <div class="p-2 p-sm-3">
-                    <h5 class="fw-bold mb-2">
+                    <h5 class="fw-bold mb-2 d-none d-lg-block">
                         <i class="bi bi-gear text-primary me-2"></i>Settings & Wealth Profile
                     </h5>
 
@@ -1782,9 +1914,8 @@
                                 <span class="badge bg-primary-subtle text-primary border border-primary-subtle small"
                                     id="settings-gemini-status">Built-in AI Active</span>
                             </div>
-                            <p class="text-muted small mb-3">The app has a powerful built-in on-device AI advisor.
-                                Optionally connect your Google Gemini API key to enable live conversational
-                                intelligence.</p>
+                            <p class="text-muted small mb-3"><strong>Built-in AI</strong> works automatically offline &amp; online with zero setup.
+                                Optionally add a free Google Gemini API key below to unlock <strong>Pro Live AI &amp; Camera Receipt Vision</strong>.</p>
                             <form onsubmit="handleSaveGeminiKey(event)">
                                 <div class="mb-2">
                                     <label class="form-label small fw-semibold">Gemini API Key (Optional)</label>
@@ -2396,7 +2527,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script src="static/js/app.js?v=38"></script>
+    <script src="static/js/app.js?v=50"></script>
 </body>
 
 </html>

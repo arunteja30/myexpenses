@@ -38,7 +38,7 @@ body {
     padding: 0;
     min-height: 100vh;
     -webkit-font-smoothing: antialiased;
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 
 body[data-bs-theme="dark"] {
@@ -241,7 +241,7 @@ body[data-bs-theme="dark"] {
 
 .app-view {
     width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
     animation: viewFadeIn 0.18s ease-out;
 }
 
@@ -1388,7 +1388,7 @@ body {
 /* AI Studio Overflow Safety & Word Wrapping */
 #view-ai, .ai-studio-mode, .ai-telemetry-cockpit {
     max-width: 100%;
-    overflow-x: hidden;
+    overflow-x: clip;
 }
 .ai-bubble-bot, .ai-bubble-user, #sim-result-box, #ai-diagnostic-card {
     overflow-wrap: anywhere;
@@ -1449,9 +1449,18 @@ body {
 }
 
 /* Modern Chat UI */
+.ai-chat-shell {
+    height: calc(100vh - 200px);
+    min-height: 440px;
+}
+@media (max-width: 991.98px) {
+    .ai-chat-shell {
+        height: calc(100dvh - 235px - env(safe-area-inset-bottom, 0px));
+        min-height: 360px;
+    }
+}
 .ai-chat-thread {
-    min-height: 280px;
-    max-height: 480px;
+    min-height: 0;
     overflow-y: auto;
     scrollbar-width: thin;
 }
@@ -1559,7 +1568,25 @@ html, body {
 
     /* Native slide-up transition on view switch */
     .app-view {
+        overflow-x: clip !important;
         animation: mobileAppSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    /* Sticky Filter & Options Layout on Mobile in Expenses Tab */
+    #expenses-sticky-header {
+        position: sticky;
+        top: calc(58px + env(safe-area-inset-top, 0px));
+        z-index: 1015;
+        background: rgba(248, 250, 252, 0.94);
+        backdrop-filter: blur(18px);
+        -webkit-backdrop-filter: blur(18px);
+        margin: -8px -8px 10px -8px;
+        padding: 8px 8px 6px 8px;
+        border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    }
+    [data-bs-theme="dark"] #expenses-sticky-header {
+        background: rgba(11, 17, 32, 0.94);
+        border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
 
     /* Top-center dynamic notification toasts on mobile (above bottom dock) */
