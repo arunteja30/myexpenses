@@ -44,7 +44,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=82" rel="stylesheet">
+    <link href="static/css/style.css?v=85" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -628,6 +628,40 @@
                                 <div class="bento-kpi-value text-truncate text-success" id="dash-safe-daily">₹0.00</div>
                                 <div class="small text-muted text-truncate mt-auto" style="font-size: 0.74rem;">
                                     <span id="dash-days-left">0 days left</span> • <span id="dash-projected-savings">₹0 left</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Bento Row 1B: Income Spend vs CC Spend Tiles -->
+                        <div class="bento-span-12">
+                            <div class="row g-2">
+                                <div class="col-6">
+                                    <div class="bento-card h-100" onclick="navigate('expenses');" style="cursor: pointer;" title="View Bank/UPI Expenses">
+                                        <div class="bento-card-header">
+                                            <span class="bento-micro-label">Income Spend</span>
+                                            <span class="bento-icon-pill bg-primary-subtle text-primary">
+                                                <i class="bi bi-bank"></i>
+                                            </span>
+                                        </div>
+                                        <div class="bento-kpi-value text-truncate" id="dash-income-spend">₹0.00</div>
+                                        <div class="small text-muted text-truncate mt-auto" style="font-size: 0.74rem;">
+                                            In Bank: <strong class="text-success" id="dash-bank-cash-left">₹0.00</strong>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="col-6">
+                                    <div class="bento-card h-100" onclick="navigate('cards');" style="cursor: pointer;" title="View Credit Cards">
+                                        <div class="bento-card-header">
+                                            <span class="bento-micro-label">CC Spend</span>
+                                            <span class="bento-icon-pill bg-danger-subtle text-danger">
+                                                <i class="bi bi-credit-card"></i>
+                                            </span>
+                                        </div>
+                                        <div class="bento-kpi-value text-truncate text-danger" id="dash-cc-spend">₹0.00</div>
+                                        <div class="small text-muted text-truncate mt-auto" style="font-size: 0.74rem;">
+                                            Paid via Credit Card
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
@@ -1433,16 +1467,19 @@
                             <input class="form-check-input m-0" type="checkbox" id="select-all-expenses"
                                 onchange="toggleSelectAllExpenses(this)" title="Select all visible expenses" style="cursor: pointer;">
                             <label for="select-all-expenses" class="small mb-0 user-select-none" style="cursor: pointer;">
-                                Showing <strong id="filter-count">0</strong> expenses
+                                Showing <strong id="filter-count">0</strong> <span id="filter-count-label">expenses</span>
                             </label>
                             <button id="btn-bulk-delete-expenses" class="btn btn-danger btn-sm py-0 px-2 d-none"
                                 onclick="deleteSelectedExpenses()">
                                 <i class="bi bi-trash3 me-1"></i>Delete (<span id="selected-expenses-count">0</span>)
                             </button>
                         </div>
-                        <span class="fw-bold text-primary">
-                            Total: <span id="filter-total">₹0.00</span>
-                        </span>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <span class="badge bg-success-subtle text-success border border-success-subtle d-none" id="filter-income-badge"></span>
+                            <span class="fw-bold text-primary">
+                                <span id="filter-total-label">Total Spent:</span> <span id="filter-total">₹0.00</span>
+                            </span>
+                        </div>
                     </div>
                     </div>
 
@@ -2906,7 +2943,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script src="static/js/app.js?v=82"></script>
+    <script src="static/js/app.js?v=85"></script>
 </body>
 
 </html>

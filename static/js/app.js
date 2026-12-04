@@ -1695,6 +1695,8 @@ function renderDashboard() {
     renderDashboardMonthStrip(currentMonth, currentYear);
 
     let monthlyExpenses = 0;
+    let monthlyBankSpend = 0;
+    let monthlyCCSpend = 0;
     let monthlyNeeds = 0;
     let monthlyWants = 0;
     const categoryMonthTotals = {};
@@ -1704,6 +1706,11 @@ function renderDashboard() {
         if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
             const amt = Number(exp.amount) || 0;
             monthlyExpenses += amt;
+            if (exp.payment_method === 'credit_card') {
+                monthlyCCSpend += amt;
+            } else {
+                monthlyBankSpend += amt;
+            }
             categoryMonthTotals[exp.category] = (categoryMonthTotals[exp.category] || 0) + amt;
 
             if (exp.expense_type === 'unwanted') {
@@ -1725,6 +1732,17 @@ function renderDashboard() {
     document.getElementById('dash-spent').textContent = `${sym}${monthlyExpenses.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
     document.getElementById('dash-savings').textContent = `${sym}${savings.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
     document.getElementById('dash-savings-rate').textContent = `${savingsRate.toFixed(1)}%`;
+
+    const bankCashRemaining = income - monthlyBankSpend;
+    const incomeSpendEl = document.getElementById('dash-income-spend');
+    const ccSpendEl = document.getElementById('dash-cc-spend');
+    const bankCashLeftEl = document.getElementById('dash-bank-cash-left');
+    if (incomeSpendEl) incomeSpendEl.textContent = `${sym}${monthlyBankSpend.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
+    if (ccSpendEl) ccSpendEl.textContent = `${sym}${monthlyCCSpend.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
+    if (bankCashLeftEl) {
+        bankCashLeftEl.textContent = `${sym}${bankCashRemaining.toLocaleString(loc, { minimumFractionDigits: 0 })}`;
+        bankCashLeftEl.className = bankCashRemaining >= 0 ? 'text-success' : 'text-danger';
+    }
 
     // 50/30/20 & Emergency Runway
     render503020Rule(income, monthlyNeeds, monthlyWants, savings);
@@ -5333,7 +5351,10 @@ function renderExpensesTable() {
     const currentYear = now.getFullYear();
 
     const allEntries = [
-        ...(state.expenses || []).map(e => ({ ...e, _txKind: 'expense' })),
+        ...(state.expenses || []).map(e => ({
+            ...e,
+            _txKind: (e.expense_type === 'income' || String(e.id || '').startsWith('inc_')) ? 'income' : 'expense'
+        })),
         ...(state.incomes || []).map(i => ({
             ...i,
             _txKind: 'income',
@@ -5378,21 +5399,39 @@ function renderExpensesTable() {
         return true;
     });
 
-    currentFilteredExpenses = filtered.filter(item => item._txKind !== 'income');
+    const expenseItems = filtered.filter(item => item._txKind !== 'income');
+    const incomeItems = filtered.filter(item => item._txKind === 'income');
+    currentFilteredExpenses = expenseItems;
 
-    const totalExpenseAmount = filtered
-        .filter(item => item._txKind !== 'income')
-        .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
-    const totalIncomeAmount = filtered
-        .filter(item => item._txKind === 'income')
-        .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    const totalExpenseAmount = expenseItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    const totalIncomeAmount = incomeItems.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
 
     const sym = getCurrencySymbol();
     const loc = getCurrencyLocale();
-    document.getElementById('filter-count').textContent = filtered.length;
-    document.getElementById('filter-total').textContent = type === 'income'
-        ? `+${sym}${totalIncomeAmount.toLocaleString(loc, { minimumFractionDigits: 2 })}`
-        : `${sym}${totalExpenseAmount.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
+    const countLabelEl = document.getElementById('filter-count-label');
+    const totalLabelEl = document.getElementById('filter-total-label');
+    const incomeBadgeEl = document.getElementById('filter-income-badge');
+
+    if (type === 'income') {
+        document.getElementById('filter-count').textContent = incomeItems.length;
+        if (countLabelEl) countLabelEl.textContent = 'income entries';
+        if (totalLabelEl) totalLabelEl.textContent = 'Total Income:';
+        if (incomeBadgeEl) incomeBadgeEl.classList.add('d-none');
+        document.getElementById('filter-total').textContent = `+${sym}${totalIncomeAmount.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
+    } else {
+        document.getElementById('filter-count').textContent = expenseItems.length;
+        if (countLabelEl) countLabelEl.textContent = incomeItems.length > 0 ? `expenses (+${incomeItems.length} income)` : 'expenses';
+        if (totalLabelEl) totalLabelEl.textContent = 'Total Spent:';
+        if (incomeBadgeEl) {
+            if (totalIncomeAmount > 0) {
+                incomeBadgeEl.textContent = `+${sym}${totalIncomeAmount.toLocaleString(loc, { minimumFractionDigits: 0 })} Income`;
+                incomeBadgeEl.classList.remove('d-none');
+            } else {
+                incomeBadgeEl.classList.add('d-none');
+            }
+        }
+        document.getElementById('filter-total').textContent = `${sym}${totalExpenseAmount.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
+    }
 
     if (filtered.length === 0) {
         if (listContainer) listContainer.innerHTML = `<div class="text-center text-muted py-4 small">No matching transactions found.</div>`;
@@ -7354,8 +7393,8 @@ function applyPrivacyMasking() {
     const directSelectors = [
         '.bento-kpi-value', '#nav-networth-val', '#drawer-networth-val',
         '#rep-networth-display', '#rep-assets-display', '#rep-liabilities-display',
-        '#rep-total', '#rep-wanted', '#rep-unwanted', '#filter-total',
-        '#dash-cc-total-due', '#dash-sub-total', '#dash-goal-target',
+        '#rep-total', '#rep-wanted', '#rep-unwanted', '#filter-total', '#filter-income-badge',
+        '#dash-cc-total-due', '#dash-income-spend', '#dash-cc-spend', '#dash-bank-cash-left', '#dash-sub-total', '#dash-goal-target',
         '#dash-daily-pace', '#dash-projected-spend', '#dash-projected-savings',
         '#dash-wishlist-saved', '#dash-runway-monthly-need',
         '#cards-hero-due', '#cards-hero-limit', '#cards-hero-avail',
@@ -7365,7 +7404,7 @@ function applyPrivacyMasking() {
 
     document.querySelectorAll(directSelectors.join(',')).forEach(el => {
         if (hidden) {
-            if (!el.dataset.realText) {
+            if (!el.dataset.realText || el.textContent !== `${sym}••••`) {
                 el.dataset.realText = el.textContent;
             }
             el.textContent = `${sym}••••`;
