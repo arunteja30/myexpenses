@@ -7975,6 +7975,9 @@ document.addEventListener('DOMContentLoaded', () => {
             if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
                 bootstrap.Modal.getInstance(modalEl)?.hide();
             }
+            if (view === 'family-splits' && state.family && state.family.id && !isFamilyMode()) {
+                setWorkspaceMode('family');
+            }
             navigate(view);
             if (sub && view === 'settings') switchSettingsTab(sub);
         }
@@ -7986,6 +7989,21 @@ document.addEventListener('DOMContentLoaded', () => {
             document.activeElement.blur();
         }
     });
+
+    // Handle notification clicks when app is already open
+    if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.addEventListener('message', (event) => {
+            if (event.data && event.data.type === 'NAVIGATE_FROM_NOTIFICATION' && event.data.url) {
+                const hashPart = String(event.data.url).split('#')[1];
+                if (hashPart && document.getElementById(`view-${hashPart}`)) {
+                    if (hashPart === 'family-splits' && state.family && state.family.id && !isFamilyMode()) {
+                        setWorkspaceMode('family');
+                    }
+                    navigate(hashPart);
+                }
+            }
+        });
+    }
 
     // Mobile hardware Back button handling via History API
     let lastBackExitPrompt = 0;
@@ -8237,7 +8255,13 @@ async function preloadUserCloudData(uid) {
                     registerFcmPushToken();
 
                     updateUserUI();
-                    if (['landing', 'auth'].includes(state.activeView)) {
+                    const initialHash = (window.location.hash || '').replace(/^#/, '');
+                    if (initialHash && document.getElementById(`view-${initialHash}`) && !['landing', 'auth'].includes(initialHash)) {
+                        if (initialHash === 'family-splits' && state.family && state.family.id && !isFamilyMode()) {
+                            setWorkspaceMode('family');
+                        }
+                        navigate(initialHash);
+                    } else if (['landing', 'auth'].includes(state.activeView)) {
                         navigate('dashboard');
                     }
                     updateBudgetsUI();
@@ -8944,7 +8968,7 @@ function collectAppNotifications() {
     return items;
 }
 
-function sendOsNotificationOnce(key, title, body) {
+function sendOsNotificationOnce(key, title, body, url = '/') {
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     try {
         const seen = JSON.parse(localStorage.getItem('spendwise_notif_seen') || '{}');
@@ -8959,7 +8983,8 @@ function sendOsNotificationOnce(key, title, body) {
                     icon: 'static/icons/icon-192x192.png',
                     badge: 'static/icons/icon-96x96.png',
                     tag: key,
-                    renotify: false
+                    renotify: false,
+                    data: { url }
                 });
             }).catch(() => {
                 new Notification(title, { body, icon: 'static/icons/icon-192x192.png' });
@@ -8976,7 +9001,10 @@ function refreshNotificationsBadge() {
         badge.textContent = items.length;
         badge.classList.toggle('d-none', items.length === 0);
     });
-    items.forEach(item => sendOsNotificationOnce(item.key, `SpendWise: ${item.title}`, item.body));
+    items.forEach(item => {
+        const targetUrl = item.nav ? `/#${item.nav}` : '/';
+        sendOsNotificationOnce(item.key, `SpendWise: ${item.title}`, item.body, targetUrl);
+    });
 }
 
 function updatePushNotifButtonUI() {

@@ -2,7 +2,7 @@
  * Service Worker for Smart Expense Manager (Static PWA)
  */
 
-const CACHE_NAME = 'expense-manager-static-v126';
+const CACHE_NAME = 'expense-manager-static-v128';
 
 const STATIC_ASSETS = [
     './',
@@ -160,6 +160,9 @@ self.addEventListener('notificationclick', (event) => {
         clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
             for (const client of clientList) {
                 if ('focus' in client) {
+                    try {
+                        client.postMessage({ type: 'NAVIGATE_FROM_NOTIFICATION', url: targetUrl });
+                    } catch (e) {}
                     return client.focus();
                 }
             }
