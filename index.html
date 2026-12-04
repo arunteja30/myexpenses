@@ -44,7 +44,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=97" rel="stylesheet">
+    <link href="static/css/style.css?v=103" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -2096,19 +2096,22 @@
                                     <label class="form-label small fw-semibold">Monthly Income (<span class="currency-sym">₹</span>)</label>
                                     <div class="input-group input-group-sm">
                                         <span class="input-group-text currency-sym">₹</span>
-                                        <input type="number" step="100" class="form-control" id="settings-income"
-                                            required>
+                                        <input type="number" step="any" min="0" class="form-control" id="settings-income"
+                                            placeholder="0">
                                     </div>
                                 </div>
                                 <div class="mb-3">
                                     <label class="form-label small fw-semibold">Emergency Fund Balance (₹)</label>
                                     <div class="input-group input-group-sm">
                                         <span class="input-group-text">₹</span>
-                                        <input type="number" step="1000" class="form-control"
+                                        <input type="number" step="any" min="0" class="form-control"
                                             id="settings-emergency-fund" placeholder="e.g. 150000">
                                     </div>
                                 </div>
-                                <button type="submit" class="btn btn-primary btn-sm fw-semibold">Update Profile</button>
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <button type="submit" class="btn btn-primary btn-sm fw-semibold" id="btn-save-profile">Update Profile</button>
+                                    <span id="profile-save-status" class="small fw-semibold"></span>
+                                </div>
                             </form>
                         </div>
                     </div>
@@ -2177,7 +2180,7 @@
                                     <label class="form-label small fw-semibold">Target Amount (₹)</label>
                                     <div class="input-group input-group-sm">
                                         <span class="input-group-text">₹</span>
-                                        <input type="number" step="1000" class="form-control" id="settings-goal-target"
+                                        <input type="number" step="any" min="0" class="form-control" id="settings-goal-target"
                                             placeholder="e.g. 50000" required>
                                     </div>
                                 </div>
@@ -3060,7 +3063,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script src="static/js/app.js?v=97"></script>
+    <script src="static/js/app.js?v=103"></script>
 </body>
 
 </html>

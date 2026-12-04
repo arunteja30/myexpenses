@@ -329,6 +329,16 @@ function setupFamilyListeners(familyId) {
     });
 }
 
+function getMemberDisplayName(uid, memberObj) {
+    const isMe = Boolean(state.user && uid === state.user.uid);
+    const liveMyName = (state.profile?.username && state.profile.username !== 'Guest')
+        ? state.profile.username
+        : (state.user?.displayName || (state.user?.email ? state.user.email.split('@')[0] : ''));
+    const rawName = (memberObj?.name && memberObj.name !== 'Guest') ? memberObj.name : '';
+    if (isMe && liveMyName) return liveMyName;
+    return rawName || memberObj?.email || (isMe ? 'You' : 'Member');
+}
+
 function renderFamilySplitFormOptions(selectedPaidByUid = null, selectedSplitUids = null) {
     const box = document.getElementById('family-split-options');
     const paidBySel = document.getElementById('expense-paid-by');
@@ -349,7 +359,7 @@ function renderFamilySplitFormOptions(selectedPaidByUid = null, selectedSplitUid
 
     const defaultPaidUid = selectedPaidByUid || (state.user ? state.user.uid : entries[0]?.[0]);
     paidBySel.innerHTML = entries.map(([uid, m]) => {
-        const label = m.name || m.email || 'Member';
+        const label = getMemberDisplayName(uid, m);
         const isMe = state.user && uid === state.user.uid;
         return `<option value="${escapeHtml(uid)}" ${uid === defaultPaidUid ? 'selected' : ''}>${escapeHtml(label)}${isMe ? ' (You)' : ''}</option>`;
     }).join('');
@@ -359,7 +369,7 @@ function renderFamilySplitFormOptions(selectedPaidByUid = null, selectedSplitUid
         : new Set(entries.map(([uid]) => uid));
 
     splitBox.innerHTML = entries.map(([uid, m]) => {
-        const label = m.name || m.email || 'Member';
+        const label = getMemberDisplayName(uid, m);
         const checked = splitSet.has(uid) ? 'checked' : '';
         const safeId = `split-mem-${uid.replace(/[^a-zA-Z0-9_-]/g, '')}`;
         return `
@@ -480,8 +490,7 @@ function renderFamilySplitSummary() {
     }
 
     const nameOf = (uid) => {
-        const m = membersObj[uid];
-        const base = m ? (m.name || m.email || 'Member') : 'Member';
+        const base = getMemberDisplayName(uid, membersObj[uid]);
         return (state.user && uid === state.user.uid) ? `${base} (You)` : base;
     };
 
@@ -614,10 +623,10 @@ function renderFamilyUI() {
             toggleBtn.className = `btn btn-${inFamilyMode ? 'primary' : 'success'} btn-sm rounded-pill px-3 fw-semibold`;
         }
         if (membersEl) {
-            const members = Object.values(state.family.members || {});
-            membersEl.innerHTML = members.map(m => `
+            const entries = Object.entries(state.family.members || {});
+            membersEl.innerHTML = entries.map(([uid, m]) => `
                 <span class="badge bg-body border text-body rounded-pill px-2 py-1" style="font-size: 0.7rem;">
-                    👤 ${escapeHtml(m.name || m.email || 'Member')}${m.role === 'owner' ? ' (Owner)' : ''}
+                    👤 ${escapeHtml(getMemberDisplayName(uid, m))}${m.role === 'owner' ? ' (Owner)' : ''}
                 </span>
             `).join('') || '<span class="text-muted small">Only you so far</span>';
         }
@@ -2008,7 +2017,9 @@ function setupUserDataListeners(uid) {
     db.ref(`users/${uid}/profile`).on('value', snapshot => {
         const val = snapshot.val();
         if (val) {
-            state.profile = { ...state.profile, ...val };
+            const cleaned = { ...val };
+            if (cleaned.username === 'Guest') delete cleaned.username;
+            state.profile = { ...state.profile, ...cleaned };
             persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
             if (val.familyId) {
                 setupFamilyListeners(val.familyId);
@@ -2779,7 +2790,8 @@ function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthl
     // 2. Budget Discipline Score (Max 25 pts)
     let budgetScore = 25;
     let overBudgetCategories = [];
-    Object.keys(state.budgets || {}).forEach(cat => {
+    const activeBudgets = getActiveBudgets();
+    Object.keys(activeBudgets).forEach(cat => {
         const limit = Number(activeBudgets[cat]) || 0;
         const spent = Number(categoryMonthTotals[cat]) || 0;
         if (limit > 0 && spent > limit) {
@@ -5373,7 +5385,8 @@ function updateAiHeroMetrics(ctx) {
     else if (ctx.savingsRate > 0) savingsScore = Math.round((ctx.savingsRate / 10) * 15);
 
     let budgetScore = 25;
-    Object.keys(state.budgets || {}).forEach(cat => {
+    const activeBudgets = getActiveBudgets();
+    Object.keys(activeBudgets).forEach(cat => {
         const limit = Number(activeBudgets[cat]) || 0;
         const spent = Number(ctx.catTotals[cat]) || 0;
         if (limit > 0 && spent > limit) {
@@ -5763,6 +5776,8 @@ function renderRecentExpensesTable() {
                                     const splitCount = Math.max(1, splitUids.length);
                                     const eachAmt = (Number(exp.amount) || 0) / splitCount;
                                     const myUid = state.user?.uid;
+                                    const payerUid = exp.paidByUid || exp.addedByUid || '';
+                                    const payerLabel = getMemberDisplayName(payerUid, state.family?.members?.[payerUid] || { name: exp.paidByName });
                                     let myBadge = '';
                                     if (myUid && exp.paidByUid) {
                                         const iPaid = exp.paidByUid === myUid;
@@ -5774,8 +5789,12 @@ function renderRecentExpensesTable() {
                                             myBadge = ` • You owe ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}`;
                                         }
                                     }
-                                    return `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 Paid: ${escapeHtml(exp.paidByName)} • ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}/ea${myBadge}</span>`;
-                                })() : (exp.addedByName ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(exp.addedByName)}</span>` : '')}
+                                    return `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 Paid: ${escapeHtml(payerLabel)} • ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}/ea${myBadge}</span>`;
+                                })() : (exp.addedByName ? (() => {
+                                    const adderUid = exp.addedByUid || '';
+                                    const adderLabel = getMemberDisplayName(adderUid, state.family?.members?.[adderUid] || { name: exp.addedByName });
+                                    return `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(adderLabel)}</span>`;
+                                })() : '')}
                             </div>
                         </div>
                     </div>
@@ -6157,6 +6176,8 @@ function renderExpensesTable() {
                                     const splitCount = Math.max(1, splitUids.length);
                                     const eachAmt = (Number(exp.amount) || 0) / splitCount;
                                     const myUid = state.user?.uid;
+                                    const payerUid = exp.paidByUid || exp.addedByUid || '';
+                                    const payerLabel = getMemberDisplayName(payerUid, state.family?.members?.[payerUid] || { name: exp.paidByName });
                                     let myBadge = '';
                                     if (myUid && exp.paidByUid) {
                                         const iPaid = exp.paidByUid === myUid;
@@ -6168,8 +6189,12 @@ function renderExpensesTable() {
                                             myBadge = ` • You owe ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}`;
                                         }
                                     }
-                                    return `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 Paid: ${escapeHtml(exp.paidByName)} • ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}/ea${myBadge}</span>`;
-                                })() : (exp.addedByName ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(exp.addedByName)}</span>` : '')}
+                                    return `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 Paid: ${escapeHtml(payerLabel)} • ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}/ea${myBadge}</span>`;
+                                })() : (exp.addedByName ? (() => {
+                                    const adderUid = exp.addedByUid || '';
+                                    const adderLabel = getMemberDisplayName(adderUid, state.family?.members?.[adderUid] || { name: exp.addedByName });
+                                    return `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(adderLabel)}</span>`;
+                                })() : '')}
                             </div>
                         </div>
                     </div>
@@ -6775,8 +6800,12 @@ async function confirmDeleteAccount() {
     localStorage.removeItem('myexpenses_offline_queue');
     state.user = getOrCreateGuestUser();
     loadAllLocalData();
-    updateUserUI();
-    renderDashboard();
+    try {
+        updateUserUI();
+        renderDashboard();
+    } catch (uiErr) {
+        console.warn("Profile UI refresh notice:", uiErr);
+    }
     showToast("Account and all data permanently deleted.", "info");
     navigate('landing');
 }
@@ -7109,13 +7138,33 @@ async function handleUpdateProfile(e) {
     state.profile.emergency_fund_balance = emergency;
     persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
 
-    updateUserUI();
-    renderDashboard();
-    showToast("Profile & Wealth settings updated!", "success");
+    if (state.family && state.family.id && state.user && state.family.members && state.family.members[state.user.uid]) {
+        state.family.members[state.user.uid].name = username;
+        persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+    }
 
-    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+    const statusEl = document.getElementById('profile-save-status');
+    const saveBtn = document.getElementById('btn-save-profile');
+    if (statusEl) {
+        statusEl.className = 'small fw-semibold text-muted';
+        statusEl.textContent = 'Saving...';
+    }
+    if (saveBtn) saveBtn.disabled = true;
+
+    try {
+        updateUserUI();
+        renderDashboard();
+    } catch (uiErr) {
+        console.warn("Profile UI refresh notice:", uiErr);
+    }
+
+    const cloudUid = (state.user && !state.user.isGuest && state.user.uid)
+        ? state.user.uid
+        : (typeof auth !== 'undefined' && auth && auth.currentUser ? auth.currentUser.uid : null);
+
+    if (isFirebaseReady && db && cloudUid && navigator.onLine) {
         try {
-            await db.ref(`users/${state.user.uid}/profile`).update({
+            await db.ref(`users/${cloudUid}/profile`).update({
                 username: username,
                 currency: currency,
                 monthly_income: income,
@@ -7125,13 +7174,29 @@ async function handleUpdateProfile(e) {
                 auth.currentUser.updateProfile({ displayName: username }).catch(() => {});
             }
             if (state.family && state.family.id) {
-                db.ref(`families/${state.family.id}/members/${state.user.uid}`).update({ name: username }).catch(() => {});
+                db.ref(`families/${state.family.id}/members/${cloudUid}`).update({ name: username }).catch(() => {});
             }
+            if (statusEl) {
+                statusEl.className = 'small fw-semibold text-success';
+                statusEl.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Saved to Cloud';
+            }
+            showToast("Profile & Wealth settings saved to Cloud!", "success");
         } catch (err) {
             console.warn("Cloud profile update failed:", err);
+            if (statusEl) {
+                statusEl.className = 'small fw-semibold text-danger';
+                statusEl.textContent = `Cloud save failed: ${err?.code || err?.message || 'Error'}`;
+            }
             showToast("Saved locally, but cloud sync failed. Check connection or RTDB rules.", "warning");
         }
+    } else {
+        if (statusEl) {
+            statusEl.className = 'small fw-semibold text-success';
+            statusEl.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Saved locally';
+        }
+        showToast("Profile & Wealth settings updated locally!", "success");
     }
+    if (saveBtn) saveBtn.disabled = false;
 }
 
 async function handleUpdateGoal(e) {
@@ -7891,6 +7956,16 @@ function withTimeout(promise, ms = 4500) {
 async function preloadUserCloudData(uid) {
     if (!isFirebaseReady || !db || !uid || !navigator.onLine) return;
     try {
+        // Fetch lightweight profile node first so name & income load immediately
+        const profileSnap = await db.ref(`users/${uid}/profile`).once('value');
+        const profileVal = profileSnap.val();
+        if (profileVal) {
+            const cleanedProfile = { ...profileVal };
+            if (cleanedProfile.username === 'Guest') delete cleanedProfile.username;
+            state.profile = { ...state.profile, ...cleanedProfile };
+            persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
+        }
+
         const userSnap = await db.ref(`users/${uid}`).once('value');
         const userData = userSnap.val();
         if (userData) {
