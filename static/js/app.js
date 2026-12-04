@@ -2511,6 +2511,7 @@ function renderDashboard() {
     renderCreditCardsSummary();
     renderFamilySplitSummary();
     refreshNotificationsBadge();
+    renderNotifPromptBanner();
     renderWishlist();
     calculateLatteFactor();
     updateGreeting();
@@ -3310,6 +3311,7 @@ function renderCreditCardsSummary() {
 
     if (totalEl) totalEl.textContent = `${sym}${totalDue.toLocaleString(loc, { maximumFractionDigits: 2 })}`;
     if (state.activeView === 'cards') renderCardsView();
+    if (typeof refreshNotificationsBadge === 'function') refreshNotificationsBadge();
     if (!container) return;
 
     if (cards.length === 0) {
@@ -8997,6 +8999,7 @@ function openNotificationsModal() {
     if (!modalEl || !listEl) return;
 
     updatePushNotifButtonUI();
+    refreshNotificationsBadge();
     const items = collectAppNotifications();
 
     if (items.length === 0) {
@@ -9078,6 +9081,27 @@ async function sendBackgroundPush(targetUids, title, body, url = '/', tag = 'spe
     } catch (e) {}
 }
 
+function renderNotifPromptBanner() {
+    const banner = document.getElementById('notif-permission-banner');
+    if (!banner) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'default' || localStorage.getItem('spendwise_notif_prompt_dismissed') === '1') {
+        banner.classList.add('d-none');
+        return;
+    }
+    banner.classList.remove('d-none');
+}
+
+function dismissNotifPromptBanner() {
+    localStorage.setItem('spendwise_notif_prompt_dismissed', '1');
+    const banner = document.getElementById('notif-permission-banner');
+    if (banner) banner.classList.add('d-none');
+}
+
+async function allowNotificationsFromBanner() {
+    await requestBrowserNotifications();
+    renderNotifPromptBanner();
+}
+
 async function requestBrowserNotifications() {
     if (typeof Notification === 'undefined') {
         showToast("Browser notifications are not supported on this device.", "info");
@@ -9120,6 +9144,7 @@ Object.assign(window, {
     handleVerifyPasswordAndClear, leaveFamilyGroup, lockAppNow, logoutUser,
     navigate, openAddCategoryModal, openAddCreditCardModal,
     openAiPageWithQuestion, openClearExpensesModal, openNotificationsModal,
+    allowNotificationsFromBanner, dismissNotifPromptBanner,
     openReceiptCameraModal, openSetPinModal, pressPinDigit, promptInstallApp,
     quickAddExpense, renderReportsChart, requestBrowserNotifications,
     requestCameraAccess, resetDashboardMonth, resetFilters,
