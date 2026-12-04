@@ -5,6 +5,23 @@
         ".read": "auth != null && auth.uid === $uid",
         ".write": "auth != null && auth.uid === $uid"
       }
+    },
+    "familyInvites": {
+      "$code": {
+        ".read": "auth != null",
+        ".write": "auth != null && (!data.exists() || data.child('owner').val() === auth.uid)"
+      }
+    },
+    "families": {
+      "$familyId": {
+        ".read": "auth != null && (!data.exists() || data.child('members').child(auth.uid).exists())",
+        ".write": "auth != null && (data.child('members').child(auth.uid).exists() || (!data.exists() && newData.child('members').child(auth.uid).exists()))",
+        "members": {
+          "$memberUid": {
+            ".write": "auth != null && (auth.uid === $memberUid || root.child('families').child($familyId).child('owner').val() === auth.uid)"
+          }
+        }
+      }
     }
   }
 }

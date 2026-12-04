@@ -61,6 +61,16 @@ const state = {
     creditCards: [],
     incomes: [],
     expenses: [],
+    workspaceMode: "personal",
+    family: {
+        id: null,
+        name: "",
+        inviteCode: "",
+        owner: "",
+        members: {},
+        expenses: [],
+        budgets: {}
+    },
     activeView: "landing",
     authMode: "login",
     activeAdvisorTab: "503020",
@@ -162,6 +172,8 @@ const STORAGE_KEYS = {
     CUSTOM_CATEGORIES: 'myexpenses_data_custom_categories',
     CREDIT_CARDS: 'myexpenses_data_credit_cards',
     INCOMES: 'spendwise_data_incomes',
+    FAMILY: 'spendwise_data_family',
+    WORKSPACE_MODE: 'spendwise_workspace_mode',
     VISITED: 'myexpenses_visited'
 };
 
@@ -240,6 +252,16 @@ function loadAllLocalData() {
         if (Array.isArray(storedIncomes)) {
             state.incomes = storedIncomes;
         }
+
+        const storedFamily = JSON.parse(localStorage.getItem(STORAGE_KEYS.FAMILY));
+        if (storedFamily && storedFamily.id) {
+            state.family = { ...state.family, ...storedFamily };
+        }
+
+        const storedMode = localStorage.getItem(STORAGE_KEYS.WORKSPACE_MODE);
+        if (storedMode === 'family' && state.family && state.family.id) {
+            state.workspaceMode = 'family';
+        }
     } catch (e) {
         console.warn("Failed loading from localStorage:", e);
     }
@@ -254,11 +276,296 @@ function persistLocalData(key, data) {
 }
 
 // Core Unified Expense Persistence (Local First + Cloud Sync)
+function isFamilyMode() {
+    return state.workspaceMode === 'family' && Boolean(state.family && state.family.id);
+}
+
+function getActiveExpenses() {
+    return isFamilyMode() ? (state.family.expenses || []) : (state.expenses || []);
+}
+
+function getActiveBudgets() {
+    return isFamilyMode() ? (state.family.budgets || {}) : (state.budgets || {});
+}
+
+let activeFamilyListenerRef = null;
+
+function setupFamilyListeners(familyId) {
+    if (!isFirebaseReady || !db || !familyId) return;
+    if (activeFamilyListenerRef) {
+        try { activeFamilyListenerRef.off(); } catch (e) {}
+        activeFamilyListenerRef = null;
+    }
+
+    const ref = db.ref(`families/${familyId}`);
+    activeFamilyListenerRef = ref;
+    ref.on('value', snapshot => {
+        const val = snapshot.val();
+        if (!val) return;
+        const expObj = val.expenses || {};
+        const expList = Object.keys(expObj).map(id => ({ id, ...expObj[id] }));
+        expList.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+
+        state.family = {
+            id: familyId,
+            name: val.name || 'Family Household',
+            inviteCode: val.inviteCode || '',
+            owner: val.owner || '',
+            members: val.members || {},
+            expenses: expList,
+            budgets: val.budgets || {}
+        };
+        persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+        renderFamilyUI();
+
+        if (isFamilyMode()) {
+            if (state.activeView === 'dashboard') renderDashboard();
+            if (state.activeView === 'expenses') renderExpensesTable();
+            if (state.activeView === 'reports') renderReportsChart();
+            updateBudgetsUI();
+        }
+    }, err => {
+        console.warn("Family listener notice:", err);
+    });
+}
+
+function setWorkspaceMode(mode) {
+    if (mode === 'family' && !(state.family && state.family.id)) {
+        showToast("Create or join a Family Group in Settings first.", "info");
+        navigate('settings');
+        switchSettingsTab('profile');
+        return;
+    }
+    state.workspaceMode = mode === 'family' ? 'family' : 'personal';
+    try { localStorage.setItem(STORAGE_KEYS.WORKSPACE_MODE, state.workspaceMode); } catch (e) {}
+    renderFamilyUI();
+    updateBudgetsUI();
+    if (state.activeView === 'dashboard') renderDashboard();
+    if (state.activeView === 'expenses') renderExpensesTable();
+    if (state.activeView === 'reports') renderReportsChart();
+    showToast(isFamilyMode() ? `Switched to Family: ${state.family.name}` : "Switched to Personal workspace.", "info");
+}
+
+function toggleWorkspaceMode() {
+    setWorkspaceMode(isFamilyMode() ? 'personal' : 'family');
+}
+
+function handleFamilyWorkspaceClick() {
+    if (state.family && state.family.id) {
+        setWorkspaceMode('family');
+    } else {
+        navigate('settings');
+        switchSettingsTab('profile');
+        setTimeout(() => {
+            document.getElementById('family-sharing-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 120);
+        showToast("Create or join a Family Group here.", "info");
+    }
+}
+
+function renderFamilyUI() {
+    const isLoggedIn = Boolean(state.user && !state.user.isGuest);
+    if (!isLoggedIn && state.workspaceMode === 'family') {
+        state.workspaceMode = 'personal';
+        try { localStorage.setItem(STORAGE_KEYS.WORKSPACE_MODE, 'personal'); } catch (e) {}
+    }
+
+    const sidebarSwitcher = document.getElementById('sidebar-workspace-switcher');
+    const drawerSwitcher = document.getElementById('drawer-workspace-switcher');
+    const familyCard = document.getElementById('family-sharing-card');
+    if (sidebarSwitcher) sidebarSwitcher.classList.toggle('d-none', !isLoggedIn);
+    if (drawerSwitcher) drawerSwitcher.classList.toggle('d-none', !isLoggedIn);
+    if (familyCard) familyCard.classList.toggle('d-none', !isLoggedIn);
+
+    const hasFamily = isLoggedIn && Boolean(state.family && state.family.id);
+    const inFamilyMode = isLoggedIn && isFamilyMode();
+
+    document.querySelectorAll('.workspace-btn-personal').forEach(btn => {
+        btn.classList.toggle('btn-primary', !inFamilyMode);
+        btn.classList.toggle('btn-light', inFamilyMode);
+    });
+    document.querySelectorAll('.workspace-btn-family').forEach(btn => {
+        btn.classList.toggle('btn-success', inFamilyMode);
+        btn.classList.toggle('btn-light', !inFamilyMode);
+    });
+
+    const banner = document.getElementById('family-mode-banner');
+    const bannerName = document.getElementById('family-banner-name');
+    if (banner) banner.classList.toggle('d-none', !inFamilyMode);
+    if (bannerName) bannerName.textContent = state.family?.name || 'Household';
+
+    const statusBadge = document.getElementById('family-status-badge');
+    const setupBox = document.getElementById('family-setup-box');
+    const activeBox = document.getElementById('family-active-box');
+    if (statusBadge) {
+        statusBadge.textContent = hasFamily ? (inFamilyMode ? 'Family Active' : 'Joined') : 'Personal Only';
+        statusBadge.className = `badge small ${hasFamily ? 'bg-success-subtle text-success border border-success-subtle' : 'bg-body-tertiary text-muted border'}`;
+    }
+    if (setupBox) setupBox.classList.toggle('d-none', hasFamily);
+    if (activeBox) activeBox.classList.toggle('d-none', !hasFamily);
+
+    if (hasFamily) {
+        const nameEl = document.getElementById('family-active-name');
+        const codeEl = document.getElementById('family-active-code');
+        const membersEl = document.getElementById('family-members-list');
+        const toggleBtn = document.getElementById('btn-toggle-family-mode');
+        if (nameEl) nameEl.textContent = state.family.name || 'Family Household';
+        if (codeEl) codeEl.textContent = state.family.inviteCode || '------';
+        if (toggleBtn) {
+            toggleBtn.innerHTML = inFamilyMode
+                ? '<i class="bi bi-person me-1"></i>Switch to Personal View'
+                : '<i class="bi bi-people me-1"></i>Switch to Family View';
+            toggleBtn.className = `btn btn-${inFamilyMode ? 'primary' : 'success'} btn-sm rounded-pill px-3 fw-semibold`;
+        }
+        if (membersEl) {
+            const members = Object.values(state.family.members || {});
+            membersEl.innerHTML = members.map(m => `
+                <span class="badge bg-body border text-body rounded-pill px-2 py-1" style="font-size: 0.7rem;">
+                    👤 ${escapeHtml(m.name || m.email || 'Member')}${m.role === 'owner' ? ' (Owner)' : ''}
+                </span>
+            `).join('') || '<span class="text-muted small">Only you so far</span>';
+        }
+    }
+}
+
+async function handleCreateFamily(e) {
+    e.preventDefault();
+    if (!isFirebaseReady || !db || !state.user || state.user.isGuest) {
+        showToast("Please sign in first to create a Family Group.", "warning");
+        navigate('auth');
+        return;
+    }
+    const nameInput = document.getElementById('family-create-name');
+    const familyName = (nameInput?.value || '').trim();
+    if (!familyName) return;
+
+    const uid = state.user.uid;
+    const familyId = 'fam_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4);
+    const inviteCode = 'SW' + Math.random().toString(36).substring(2, 6).toUpperCase();
+    const memberObj = {
+        name: state.profile.username || state.user.displayName || 'Owner',
+        email: state.user.email || '',
+        role: 'owner',
+        joinedAt: new Date().toISOString()
+    };
+
+    try {
+        await db.ref(`families/${familyId}`).set({
+            name: familyName,
+            inviteCode,
+            owner: uid,
+            members: { [uid]: memberObj },
+            budgets: {},
+            expenses: {}
+        });
+        await db.ref(`familyInvites/${inviteCode}`).set({
+            familyId,
+            owner: uid,
+            familyName
+        });
+        await db.ref(`users/${uid}/profile`).update({ familyId });
+        state.profile.familyId = familyId;
+        persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
+
+        state.family = { id: familyId, name: familyName, inviteCode, owner: uid, members: { [uid]: memberObj }, expenses: [], budgets: {} };
+        persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+        setupFamilyListeners(familyId);
+        setWorkspaceMode('family');
+        if (nameInput) nameInput.value = '';
+        showToast(`Family "${familyName}" created! Code: ${inviteCode}`, "success");
+    } catch (err) {
+        console.error("Create family failed:", err);
+        showToast("Could not create family. Check Firebase RTDB rules.", "danger");
+    }
+}
+
+async function handleJoinFamily(e) {
+    e.preventDefault();
+    if (!isFirebaseReady || !db || !state.user || state.user.isGuest) {
+        showToast("Please sign in first to join a Family Group.", "warning");
+        navigate('auth');
+        return;
+    }
+    const codeInput = document.getElementById('family-join-code');
+    const code = (codeInput?.value || '').trim().toUpperCase();
+    if (!code) return;
+
+    try {
+        const invSnap = await db.ref(`familyInvites/${code}`).once('value');
+        const inv = invSnap.val();
+        if (!inv || !inv.familyId) {
+            showToast("Invalid or expired invite code.", "warning");
+            return;
+        }
+        const uid = state.user.uid;
+        const memberObj = {
+            name: state.profile.username || state.user.displayName || 'Member',
+            email: state.user.email || '',
+            role: 'member',
+            joinedAt: new Date().toISOString()
+        };
+        await db.ref(`families/${inv.familyId}/members/${uid}`).set(memberObj);
+        await db.ref(`users/${uid}/profile`).update({ familyId: inv.familyId });
+        state.profile.familyId = inv.familyId;
+        persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
+
+        state.family = { id: inv.familyId, name: inv.familyName || 'Family', inviteCode: code, owner: inv.owner || '', members: {}, expenses: [], budgets: {} };
+        persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+        setupFamilyListeners(inv.familyId);
+        setWorkspaceMode('family');
+        if (codeInput) codeInput.value = '';
+        showToast(`Joined family "${inv.familyName || 'Household'}"!`, "success");
+    } catch (err) {
+        console.error("Join family failed:", err);
+        showToast("Could not join family. Check invite code or RTDB rules.", "danger");
+    }
+}
+
+function copyFamilyInviteCode() {
+    const code = state.family?.inviteCode;
+    if (!code) return;
+    navigator.clipboard?.writeText(code).then(() => {
+        showToast(`Invite code ${code} copied!`, "success");
+    }).catch(() => {
+        showToast(`Invite code: ${code}`, "info");
+    });
+}
+
+async function leaveFamilyGroup() {
+    if (!state.family?.id) return;
+    if (!confirm(`Leave "${state.family.name}"? Your personal data will remain untouched.`)) return;
+    const famId = state.family.id;
+    const uid = state.user?.uid;
+
+    if (activeFamilyListenerRef) {
+        try { activeFamilyListenerRef.off(); } catch (e) {}
+        activeFamilyListenerRef = null;
+    }
+
+    if (isFirebaseReady && db && uid && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`families/${famId}/members/${uid}`).remove();
+            await db.ref(`users/${uid}/profile/familyId`).remove();
+        } catch (err) {
+            console.warn("Leave family notice:", err);
+        }
+    }
+
+    delete state.profile.familyId;
+    persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
+    state.family = { id: null, name: '', inviteCode: '', owner: '', members: {}, expenses: [], budgets: {} };
+    localStorage.removeItem(STORAGE_KEYS.FAMILY);
+    setWorkspaceMode('personal');
+    renderFamilyUI();
+    showToast("Left family group.", "info");
+}
+
 async function saveExpenseRecord(expenseData, editId = null) {
     if (!state.user) {
         state.user = getOrCreateGuestUser();
     }
 
+    const familyMode = isFamilyMode();
     const id = editId || ('exp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));
     const fullExpense = {
         ...expenseData,
@@ -266,37 +573,41 @@ async function saveExpenseRecord(expenseData, editId = null) {
         amount: Number(expenseData.amount) || 0,
         updatedAt: new Date().toISOString()
     };
+    if (familyMode) {
+        fullExpense.addedByUid = state.user.uid;
+        fullExpense.addedByName = state.profile.username || state.user.email || 'Member';
+    }
     if (!editId) {
         fullExpense.createdAt = fullExpense.createdAt || new Date().toISOString();
     }
 
-    // Track previous expense for Credit Card balance delta on edit
-    const oldExpense = editId ? state.expenses.find(e => e.id === editId) : null;
+    const targetList = familyMode ? state.family.expenses : state.expenses;
+    const oldExpense = editId ? targetList.find(e => e.id === editId) : null;
 
     // 1. Immediate Optimistic Local Update
     if (editId) {
-        const idx = state.expenses.findIndex(e => e.id === editId);
+        const idx = targetList.findIndex(e => e.id === editId);
         if (idx !== -1) {
-            state.expenses[idx] = fullExpense;
+            targetList[idx] = fullExpense;
         } else {
-            state.expenses.unshift(fullExpense);
+            targetList.unshift(fullExpense);
         }
     } else {
-        state.expenses.unshift(fullExpense);
+        targetList.unshift(fullExpense);
     }
 
-    // Keep sorted by date descending
-    state.expenses.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+    targetList.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
 
-    // Save to localStorage
-    persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
-
-    // Auto-update Credit Card bill balance (revert old on edit, apply new)
-    if (oldExpense && oldExpense.payment_method === 'credit_card') {
-        adjustCreditCardBalance(oldExpense.card_id, -(Number(oldExpense.amount) || 0));
-    }
-    if (fullExpense.payment_method === 'credit_card') {
-        adjustCreditCardBalance(fullExpense.card_id, Number(fullExpense.amount) || 0);
+    if (familyMode) {
+        persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+    } else {
+        persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+        if (oldExpense && oldExpense.payment_method === 'credit_card') {
+            adjustCreditCardBalance(oldExpense.card_id, -(Number(oldExpense.amount) || 0));
+        }
+        if (fullExpense.payment_method === 'credit_card') {
+            adjustCreditCardBalance(fullExpense.card_id, Number(fullExpense.amount) || 0);
+        }
     }
 
     // Refresh UI immediately
@@ -304,17 +615,20 @@ async function saveExpenseRecord(expenseData, editId = null) {
     if (state.activeView === 'expenses') renderExpensesTable();
     if (state.activeView === 'reports') renderReportsChart();
 
-    showToast(editId ? "Expense updated successfully!" : "Expense added successfully!", "success");
+    showToast(editId ? "Expense updated successfully!" : (familyMode ? "Added to Family workspace!" : "Expense added successfully!"), "success");
 
     // 2. Cloud Sync (if authenticated with Firebase)
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        const cloudPath = familyMode
+            ? `families/${state.family.id}/expenses/${id}`
+            : `users/${state.user.uid}/expenses/${id}`;
         try {
-            await db.ref(`users/${state.user.uid}/expenses/${id}`).set(fullExpense);
+            await db.ref(cloudPath).set(fullExpense);
         } catch (err) {
             console.warn("Cloud sync queued for expense:", err);
-            saveExpenseOffline(fullExpense);
+            if (!familyMode) saveExpenseOffline(fullExpense);
         }
-    } else if (state.user && !state.user.isGuest) {
+    } else if (state.user && !state.user.isGuest && !familyMode) {
         saveExpenseOffline(fullExpense);
     }
 
@@ -322,14 +636,19 @@ async function saveExpenseRecord(expenseData, editId = null) {
 }
 
 async function deleteExpenseRecord(id) {
-    const idx = state.expenses.findIndex(e => e.id === id);
+    const familyMode = isFamilyMode();
+    const targetList = familyMode ? state.family.expenses : state.expenses;
+    const idx = targetList.findIndex(e => e.id === id);
     if (idx !== -1) {
-        const removed = state.expenses[idx];
-        state.expenses.splice(idx, 1);
-        persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
-
-        if (removed && removed.payment_method === 'credit_card') {
-            adjustCreditCardBalance(removed.card_id, -(Number(removed.amount) || 0));
+        const removed = targetList[idx];
+        targetList.splice(idx, 1);
+        if (familyMode) {
+            persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+        } else {
+            persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+            if (removed && removed.payment_method === 'credit_card') {
+                adjustCreditCardBalance(removed.card_id, -(Number(removed.amount) || 0));
+            }
         }
 
         if (state.activeView === 'dashboard') renderDashboard();
@@ -340,8 +659,11 @@ async function deleteExpenseRecord(id) {
     showToast("Expense deleted.", "info");
 
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        const cloudPath = familyMode
+            ? `families/${state.family.id}/expenses/${id}`
+            : `users/${state.user.uid}/expenses/${id}`;
         try {
-            await db.ref(`users/${state.user.uid}/expenses/${id}`).remove();
+            await db.ref(cloudPath).remove();
         } catch (err) {
             console.warn("Cloud delete failed:", err);
         }
@@ -437,22 +759,42 @@ async function syncLocalDataToCloud(uid) {
     if (!isFirebaseReady || !db || !uid) return;
 
     try {
-        // Sync profile
+        // Sync profile safely: never overwrite existing cloud income/balance with 0 on login/refresh
         if (state.profile) {
-            await db.ref(`users/${uid}/profile`).update({
-                username: state.profile.username || 'User',
-                monthly_income: Number(state.profile.monthly_income) || 0,
-                emergency_fund_balance: Number(state.profile.emergency_fund_balance) || 0,
-                saved_by_control: Number(state.profile.saved_by_control) || 0
-            });
+            const cloudProfileSnap = await db.ref(`users/${uid}/profile`).once('value');
+            const cloudProfile = cloudProfileSnap.val() || {};
+            const localIncome = Number(state.profile.monthly_income) || 0;
+            const cloudIncome = Number(cloudProfile.monthly_income) || 0;
+            const localEmergency = Number(state.profile.emergency_fund_balance) || 0;
+            const cloudEmergency = Number(cloudProfile.emergency_fund_balance) || 0;
+            const localSavedCtrl = Number(state.profile.saved_by_control) || 0;
+            const cloudSavedCtrl = Number(cloudProfile.saved_by_control) || 0;
+
+            const mergedProfile = {
+                username: cloudProfile.username || state.profile.username || 'User',
+                monthly_income: cloudIncome > 0 && localIncome === 0 ? cloudIncome : (localIncome > 0 ? localIncome : cloudIncome),
+                emergency_fund_balance: cloudEmergency > 0 && localEmergency === 0 ? cloudEmergency : (localEmergency > 0 ? localEmergency : cloudEmergency),
+                saved_by_control: Math.max(localSavedCtrl, cloudSavedCtrl)
+            };
+
+            if (!cloudProfileSnap.exists() || localIncome > 0 || localEmergency > 0 || localSavedCtrl > 0) {
+                await db.ref(`users/${uid}/profile`).update(mergedProfile);
+            }
         }
 
-        // Sync goal
+        // Sync goal safely: never overwrite existing cloud goal with 0
         if (state.goal) {
-            await db.ref(`users/${uid}/goal`).update({
-                target_amount: Number(state.goal.target_amount) || 0,
-                target_months: Number(state.goal.target_months) || 1
-            });
+            const cloudGoalSnap = await db.ref(`users/${uid}/goal`).once('value');
+            const cloudGoal = cloudGoalSnap.val() || {};
+            const localTarget = Number(state.goal.target_amount) || 0;
+            const cloudTarget = Number(cloudGoal.target_amount) || 0;
+
+            if (!cloudGoalSnap.exists() || localTarget > 0) {
+                await db.ref(`users/${uid}/goal`).update({
+                    target_amount: cloudTarget > 0 && localTarget === 0 ? cloudTarget : (localTarget > 0 ? localTarget : cloudTarget),
+                    target_months: Number(state.goal.target_months) || Number(cloudGoal.target_months) || 1
+                });
+            }
         }
 
         // Sync budgets
@@ -1358,18 +1700,83 @@ async function forgotPassword() {
     }
 }
 
+function clearSessionDataOnLogout(prevUid) {
+    if (isFirebaseReady && db && prevUid) {
+        try {
+            ['profile', 'goal', 'creditCards', 'incomes', 'budgets', 'net_worth', 'subscriptions', 'wishlist', 'customCategories', 'expenses'].forEach(node => {
+                db.ref(`users/${prevUid}/${node}`).off();
+            });
+        } catch (e) {}
+    }
+    if (activeFamilyListenerRef) {
+        try { activeFamilyListenerRef.off(); } catch (e) {}
+        activeFamilyListenerRef = null;
+    }
+
+    const keysToClear = [
+        STORAGE_KEYS.EXPENSES,
+        STORAGE_KEYS.PROFILE,
+        STORAGE_KEYS.GOAL,
+        STORAGE_KEYS.BUDGETS,
+        STORAGE_KEYS.SUBSCRIPTIONS,
+        STORAGE_KEYS.WISHLIST,
+        STORAGE_KEYS.NET_WORTH,
+        STORAGE_KEYS.CUSTOM_CATEGORIES,
+        STORAGE_KEYS.CREDIT_CARDS,
+        STORAGE_KEYS.INCOMES,
+        STORAGE_KEYS.FAMILY,
+        STORAGE_KEYS.WORKSPACE_MODE
+    ];
+    keysToClear.forEach(k => {
+        try { localStorage.removeItem(k); } catch (e) {}
+    });
+    try { localStorage.removeItem('myexpenses_offline_queue'); } catch (e) {}
+
+    state.expenses = [];
+    state.incomes = [];
+    state.creditCards = [];
+    state.budgets = {};
+    state.subscriptions = [];
+    state.wishlist = [];
+    state.customCategories = [];
+    state.netWorth = { cash: 0, stocks: 0, epf: 0, other: 0, cards: 0, personal: 0, vehicle: 0, home: 0 };
+    state.profile = {
+        username: "Guest",
+        email: "",
+        currency: "₹",
+        monthly_income: 0,
+        emergency_fund_balance: 0,
+        saved_by_control: 0
+    };
+    state.goal = { target_amount: 0, target_months: 1 };
+    state.workspaceMode = 'personal';
+    state.family = { id: null, name: '', inviteCode: '', owner: '', members: {}, expenses: [], budgets: {} };
+    state.user = getOrCreateGuestUser();
+
+    updateUserUI();
+    updateBudgetsUI();
+    renderCategoryDropdowns();
+    renderCreditCardsDropdown();
+    renderCreditCardsSummary();
+    updateNetWorthDisplay();
+    renderDashboard();
+    renderExpensesTable();
+    renderReportsChart();
+}
+
 function logoutUser() {
+    const prevUid = (state.user && !state.user.isGuest) ? state.user.uid : null;
     if (isFirebaseReady && auth) {
         auth.signOut().then(() => {
-            state.user = getOrCreateGuestUser();
-            showToast("Signed out successfully.", "info");
+            clearSessionDataOnLogout(prevUid);
+            showToast("Signed out and local session cleared.", "info");
             navigate('landing');
         }).catch(() => {
-            state.user = getOrCreateGuestUser();
+            clearSessionDataOnLogout(prevUid);
             navigate('landing');
         });
     } else {
-        state.user = getOrCreateGuestUser();
+        clearSessionDataOnLogout(prevUid);
         navigate('landing');
     }
 }
@@ -1402,6 +1809,9 @@ function setupUserDataListeners(uid) {
         if (val) {
             state.profile = { ...state.profile, ...val };
             persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
+            if (val.familyId) {
+                setupFamilyListeners(val.familyId);
+            }
             updateUserUI();
             if (state.activeView === 'dashboard') renderDashboard();
         }
@@ -1561,8 +1971,11 @@ function updateUserUI() {
     const drawerNameEl = document.getElementById('drawer-user-name');
     const drawerEmailEl = document.getElementById('drawer-user-email');
 
-    const displayName = state.profile.username || 'User';
     const isGuest = !state.user || state.user.isGuest;
+    let displayName = state.profile.username || 'User';
+    if (!isGuest && (!displayName || displayName === 'Guest')) {
+        displayName = state.user.displayName || (state.user.email ? state.user.email.split('@')[0] : 'User');
+    }
     const displayEmail = state.profile.email || (isGuest ? 'Local Device Mode' : '');
 
     if (nameEl) nameEl.textContent = displayName;
@@ -1586,15 +1999,17 @@ function updateUserUI() {
     if (setEmergency) setEmergency.value = state.profile.emergency_fund_balance ? state.profile.emergency_fund_balance : '';
 
     applyCurrencySymbolsToUI();
+    renderFamilyUI();
     if (isPrivacyModeEnabled()) applyPrivacyMasking();
 }
 
 function updateBudgetsUI() {
     renderCategoryLimitsInputs();
+    const activeBudgets = getActiveBudgets();
     document.querySelectorAll('.budget-category-input').forEach(input => {
         const cat = input.dataset.category;
         if (cat) {
-            input.value = state.budgets[cat] ? state.budgets[cat] : '';
+            input.value = activeBudgets[cat] ? activeBudgets[cat] : '';
         }
     });
 }
@@ -1701,7 +2116,7 @@ function renderDashboard() {
     let monthlyWants = 0;
     const categoryMonthTotals = {};
 
-    state.expenses.forEach(exp => {
+    getActiveExpenses().forEach(exp => {
         const d = new Date(exp.date);
         if (d.getMonth() === currentMonth && d.getFullYear() === currentYear) {
             const amt = Number(exp.amount) || 0;
@@ -2162,7 +2577,7 @@ function renderHealthScoreAndAudit(income, monthlyExpenses, monthlyNeeds, monthl
     let budgetScore = 25;
     let overBudgetCategories = [];
     Object.keys(state.budgets || {}).forEach(cat => {
-        const limit = Number(state.budgets[cat]) || 0;
+        const limit = Number(activeBudgets[cat]) || 0;
         const spent = Number(categoryMonthTotals[cat]) || 0;
         if (limit > 0 && spent > limit) {
             budgetScore = Math.max(0, budgetScore - 7);
@@ -3195,7 +3610,7 @@ function renderCategoryBudgets(currentMonthTotals = null) {
     const ccCategoryTotals = {};
     const nowBud = new Date();
     const selBud = state.selectedMonth || { month: nowBud.getMonth(), year: nowBud.getFullYear() };
-    (state.expenses || []).forEach(exp => {
+    getActiveExpenses().forEach(exp => {
         const d = new Date(exp.date);
         if (d.getMonth() === selBud.month && d.getFullYear() === selBud.year) {
             if (!currentMonthTotals) {
@@ -3220,7 +3635,8 @@ function renderCategoryBudgets(currentMonthTotals = null) {
             items.push({ name: c.name, emoji: c.emoji || '' });
         }
     });
-    Object.keys(state.budgets || {}).forEach(name => {
+    const activeBudgets = getActiveBudgets();
+    Object.keys(activeBudgets).forEach(name => {
         if (!seen.has(name)) {
             seen.add(name);
             items.push({ name, emoji: getCategoryMeta(name).emoji || '' });
@@ -3240,8 +3656,8 @@ function renderCategoryBudgets(currentMonthTotals = null) {
 
     // Sort: categories with limits or spending first, then remaining categories
     items.sort((a, b) => {
-        const limA = Number(state.budgets[a.name]) || 0;
-        const limB = Number(state.budgets[b.name]) || 0;
+        const limA = Number(activeBudgets[a.name]) || 0;
+        const limB = Number(activeBudgets[b.name]) || 0;
         const spA = Number(totals[a.name]) || 0;
         const spB = Number(totals[b.name]) || 0;
         const activeA = (limA > 0 || spA > 0) ? 1 : 0;
@@ -3254,7 +3670,7 @@ function renderCategoryBudgets(currentMonthTotals = null) {
 
     container.innerHTML = items.map(item => {
         const cat = item.name;
-        const limit = Number(state.budgets[cat]) || 0;
+        const limit = Number(activeBudgets[cat]) || 0;
         const spent = Number(totals[cat]) || 0;
         const pct = limit > 0 ? Math.min((spent / limit) * 100, 100) : 0;
         const isExceeded = spent > limit && limit > 0;
@@ -4751,7 +5167,7 @@ function updateAiHeroMetrics(ctx) {
 
     let budgetScore = 25;
     Object.keys(state.budgets || {}).forEach(cat => {
-        const limit = Number(state.budgets[cat]) || 0;
+        const limit = Number(activeBudgets[cat]) || 0;
         const spent = Number(ctx.catTotals[cat]) || 0;
         if (limit > 0 && spent > limit) {
             budgetScore = Math.max(0, budgetScore - 7);
@@ -5135,6 +5551,7 @@ function renderRecentExpensesTable() {
                                     ? `<span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.63rem;">💳 ${escapeHtml(exp.card_name || 'Credit Card')}</span>`
                                     : `<span class="badge bg-info-subtle text-info border border-info-subtle" style="font-size: 0.63rem;">🏦 Savings/UPI</span>`
                                 }
+                                ${exp.addedByName ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(exp.addedByName)}</span>` : ''}
                             </div>
                         </div>
                     </div>
@@ -5340,7 +5757,8 @@ function renderExpensesTable() {
     const { category, type, search, dateRange, dateFrom, dateTo } = state.filter;
 
     // Prune any selected IDs that no longer exist
-    const existingIds = new Set(state.expenses.map(e => e.id));
+    const activeExpenses = getActiveExpenses();
+    const existingIds = new Set(activeExpenses.map(e => e.id));
     for (const id of Array.from(selectedExpenseIds)) {
         if (!existingIds.has(id)) selectedExpenseIds.delete(id);
     }
@@ -5351,11 +5769,11 @@ function renderExpensesTable() {
     const currentYear = now.getFullYear();
 
     const allEntries = [
-        ...(state.expenses || []).map(e => ({
+        ...activeExpenses.map(e => ({
             ...e,
             _txKind: (e.expense_type === 'income' || String(e.id || '').startsWith('inc_')) ? 'income' : 'expense'
         })),
-        ...(state.incomes || []).map(i => ({
+        ...(isFamilyMode() ? [] : (state.incomes || [])).map(i => ({
             ...i,
             _txKind: 'income',
             category: i.source || 'Income',
@@ -5499,6 +5917,7 @@ function renderExpensesTable() {
                                     ? `<span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.63rem;">💳 ${escapeHtml(exp.card_name || 'Credit Card')}</span>`
                                     : `<span class="badge bg-info-subtle text-info border border-info-subtle" style="font-size: 0.63rem;">🏦 Savings/UPI</span>`
                                 }
+                                ${exp.addedByName ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(exp.addedByName)}</span>` : ''}
                             </div>
                         </div>
                     </div>
@@ -5872,7 +6291,7 @@ async function executeExpenseFormSave() {
 }
 
 function editExpense(id) {
-    const exp = state.expenses.find(e => e.id === id);
+    const exp = getActiveExpenses().find(e => e.id === id);
     if (!exp) return;
 
     const txModeExpense = document.getElementById('tx-mode-expense');
@@ -6184,7 +6603,7 @@ function renderReportsChart(selectedType) {
     const lastMonthDate = new Date(currentYear, currentMonth - 1, 1);
     const monthFilter = document.getElementById('reports-month-filter')?.value || 'all';
 
-    state.expenses.forEach(exp => {
+    getActiveExpenses().forEach(exp => {
         const amt = Number(exp.amount) || 0;
         const d = new Date(exp.date);
 
@@ -6483,16 +6902,22 @@ async function handleUpdateBudgets(e) {
         }
     });
 
-    state.budgets = updated;
-    persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
+    if (isFamilyMode()) {
+        state.family.budgets = updated;
+        persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+    } else {
+        state.budgets = updated;
+        persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
+    }
 
     updateBudgetsUI();
     if (state.activeView === 'dashboard') renderDashboard();
-    showToast("Category limits saved!", "success");
+    showToast(isFamilyMode() ? "Family category limits saved!" : "Category limits saved!", "success");
 
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        const cloudPath = isFamilyMode() ? `families/${state.family.id}/budgets` : `users/${state.user.uid}/budgets`;
         try {
-            await db.ref(`users/${state.user.uid}/budgets`).set(updated);
+            await db.ref(cloudPath).set(updated);
         } catch (err) {
             console.warn("Cloud budgets update failed:", err);
         }
@@ -7162,56 +7587,189 @@ document.addEventListener('DOMContentLoaded', () => {
 
     calculateLatteFactor();
 
+let cloudSyncSafetyTimer = null;
+
+function showCloudSyncLoader(show, text = 'Syncing your data...') {
+    const overlay = document.getElementById('cloud-sync-overlay');
+    const label = document.getElementById('cloud-sync-overlay-text');
+    if (label && text) label.textContent = text;
+    if (overlay) {
+        overlay.classList.toggle('d-none', !show);
+        overlay.classList.toggle('d-flex', show);
+    }
+    if (cloudSyncSafetyTimer) {
+        clearTimeout(cloudSyncSafetyTimer);
+        cloudSyncSafetyTimer = null;
+    }
+    if (show) {
+        cloudSyncSafetyTimer = setTimeout(() => {
+            showCloudSyncLoader(false);
+        }, 6000);
+    }
+}
+
+function withTimeout(promise, ms = 4500) {
+    return Promise.race([
+        promise,
+        new Promise(resolve => setTimeout(resolve, ms))
+    ]);
+}
+
+async function preloadUserCloudData(uid) {
+    if (!isFirebaseReady || !db || !uid || !navigator.onLine) return;
+    try {
+        const userSnap = await db.ref(`users/${uid}`).once('value');
+        const userData = userSnap.val();
+        if (userData) {
+            if (userData.profile) {
+                state.profile = { ...state.profile, ...userData.profile };
+                persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
+            }
+            if (userData.goal) {
+                state.goal = { ...state.goal, ...userData.goal };
+                persistLocalData(STORAGE_KEYS.GOAL, state.goal);
+            }
+            if (Array.isArray(userData.creditCards)) {
+                state.creditCards = userData.creditCards;
+                persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
+            }
+            if (userData.incomes) {
+                const incList = Object.keys(userData.incomes).map(id => ({ id, ...userData.incomes[id] }));
+                incList.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+                state.incomes = incList;
+                persistLocalData(STORAGE_KEYS.INCOMES, state.incomes);
+            }
+            if (userData.budgets) {
+                state.budgets = userData.budgets;
+                persistLocalData(STORAGE_KEYS.BUDGETS, state.budgets);
+            }
+            if (userData.net_worth) {
+                state.netWorth = { ...state.netWorth, ...userData.net_worth };
+                persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
+            }
+            if (userData.subscriptions) {
+                state.subscriptions = Object.keys(userData.subscriptions).map(id => ({ id, ...userData.subscriptions[id] }));
+                persistLocalData(STORAGE_KEYS.SUBSCRIPTIONS, state.subscriptions);
+            }
+            if (userData.wishlist) {
+                const wishList = Object.keys(userData.wishlist).map(id => ({ id, ...userData.wishlist[id] }));
+                wishList.sort((a, b) => new Date(b.addedAt) - new Date(a.addedAt));
+                state.wishlist = wishList;
+                persistLocalData(STORAGE_KEYS.WISHLIST, state.wishlist);
+            }
+            if (userData.customCategories) {
+                const catList = Array.isArray(userData.customCategories)
+                    ? userData.customCategories
+                    : Object.keys(userData.customCategories).map(k => userData.customCategories[k]);
+                state.customCategories = catList.filter(Boolean);
+                persistLocalData(STORAGE_KEYS.CUSTOM_CATEGORIES, state.customCategories);
+            }
+            if (userData.expenses) {
+                const expList = Object.keys(userData.expenses).map(id => ({ id, ...userData.expenses[id] }));
+                expList.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+                state.expenses = expList;
+                persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+            }
+            if (userData.profile && userData.profile.familyId) {
+                const famSnap = await db.ref(`families/${userData.profile.familyId}`).once('value');
+                const famVal = famSnap.val();
+                if (famVal) {
+                    const expObj = famVal.expenses || {};
+                    const famExps = Object.keys(expObj).map(id => ({ id, ...expObj[id] }));
+                    famExps.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+                    state.family = {
+                        id: userData.profile.familyId,
+                        name: famVal.name || 'Family Household',
+                        inviteCode: famVal.inviteCode || '',
+                        owner: famVal.owner || '',
+                        members: famVal.members || {},
+                        expenses: famExps,
+                        budgets: famVal.budgets || {}
+                    };
+                    persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+                }
+            }
+        }
+    } catch (err) {
+        console.warn("Initial cloud preload notice:", err);
+    }
+}
+
     const unauthControls = document.getElementById('nav-unauth-controls');
     const authDropdown = document.getElementById('nav-user-dropdown');
     const bottomNav = document.getElementById('bottom-nav');
 
     if (isFirebaseReady && auth) {
-        auth.onAuthStateChanged(user => {
-            if (user) {
-                state.user = user;
-                state.profile.email = user.email;
+        showCloudSyncLoader(true, 'Checking your account...');
+        auth.onAuthStateChanged(async user => {
+            try {
+                if (user) {
+                    showCloudSyncLoader(true, 'Syncing your data...');
+                    state.user = user;
+                    state.profile.email = user.email || '';
+                    if (!state.profile.username || state.profile.username === 'Guest') {
+                        state.profile.username = user.displayName || (user.email ? user.email.split('@')[0] : 'User');
+                    }
 
-                if (unauthControls) unauthControls.classList.add('d-none');
-                if (authDropdown) authDropdown.classList.remove('d-none');
-                if (bottomNav) bottomNav.classList.remove('d-none');
-                const drawerUnauth = document.getElementById('drawer-unauth-actions');
-                const drawerAuth = document.getElementById('drawer-auth-actions');
-                if (drawerUnauth) drawerUnauth.classList.add('d-none');
-                if (drawerAuth) drawerAuth.classList.remove('d-none');
-                updateUserUI();
+                    if (unauthControls) unauthControls.classList.add('d-none');
+                    if (authDropdown) authDropdown.classList.remove('d-none');
+                    if (bottomNav) bottomNav.classList.remove('d-none');
+                    const drawerUnauth = document.getElementById('drawer-unauth-actions');
+                    const drawerAuth = document.getElementById('drawer-auth-actions');
+                    if (drawerUnauth) drawerUnauth.classList.add('d-none');
+                    if (drawerAuth) drawerAuth.classList.remove('d-none');
 
-                setupUserDataListeners(user.uid);
-                syncLocalDataToCloud(user.uid);
-                initSharedGeminiKeyListener();
+                    await withTimeout(preloadUserCloudData(user.uid), 4500);
+                    if (!state.profile.username || state.profile.username === 'Guest') {
+                        state.profile.username = user.displayName || (user.email ? user.email.split('@')[0] : 'User');
+                    }
+                    setupUserDataListeners(user.uid);
+                    await withTimeout(syncLocalDataToCloud(user.uid), 3500);
+                    initSharedGeminiKeyListener();
 
-                if (['landing', 'auth'].includes(state.activeView)) {
-                    navigate('dashboard');
-                }
-            } else {
-                state.user = getOrCreateGuestUser();
-
-                if (unauthControls) unauthControls.classList.remove('d-none');
-                if (authDropdown) authDropdown.classList.add('d-none');
-                if (bottomNav) bottomNav.classList.remove('d-none');
-                const drawerUnauth = document.getElementById('drawer-unauth-actions');
-                const drawerAuth = document.getElementById('drawer-auth-actions');
-                if (drawerUnauth) drawerUnauth.classList.remove('d-none');
-                if (drawerAuth) drawerAuth.classList.add('d-none');
-                updateUserUI();
-
-                const isReturningUser = Boolean(
-                    localStorage.getItem(STORAGE_KEYS.VISITED) ||
-                    (state.expenses && state.expenses.length > 0) ||
-                    (state.profile && Number(state.profile.monthly_income) > 0) ||
-                    (state.customCategories && state.customCategories.length > 0)
-                );
-                localStorage.setItem(STORAGE_KEYS.VISITED, '1');
-                if (isReturningUser) {
-                    navigate('dashboard');
+                    updateUserUI();
+                    if (['landing', 'auth'].includes(state.activeView)) {
+                        navigate('dashboard');
+                    }
+                    updateBudgetsUI();
+                    initGeminiSettingsUI();
+                    renderAiStatusBanner();
+                    renderCategoryDropdowns();
+                    renderCreditCardsDropdown();
+                    renderCreditCardsSummary();
+                    updateNetWorthDisplay();
+                    renderDashboard();
+                    renderExpensesTable();
+                    renderReportsChart();
                 } else {
-                    navigate(state.activeView || 'landing');
+                    state.user = getOrCreateGuestUser();
+
+                    if (unauthControls) unauthControls.classList.remove('d-none');
+                    if (authDropdown) authDropdown.classList.add('d-none');
+                    if (bottomNav) bottomNav.classList.remove('d-none');
+                    const drawerUnauth = document.getElementById('drawer-unauth-actions');
+                    const drawerAuth = document.getElementById('drawer-auth-actions');
+                    if (drawerUnauth) drawerUnauth.classList.remove('d-none');
+                    if (drawerAuth) drawerAuth.classList.add('d-none');
+                    updateUserUI();
+
+                    const isReturningUser = Boolean(
+                        localStorage.getItem(STORAGE_KEYS.VISITED) ||
+                        (state.expenses && state.expenses.length > 0) ||
+                        (state.profile && Number(state.profile.monthly_income) > 0) ||
+                        (state.customCategories && state.customCategories.length > 0)
+                    );
+                    localStorage.setItem(STORAGE_KEYS.VISITED, '1');
+                    if (isReturningUser) {
+                        navigate('dashboard');
+                    } else {
+                        navigate(state.activeView || 'landing');
+                    }
                 }
+            } catch (err) {
+                console.error("Auth/sync initialization error:", err);
+            } finally {
+                showCloudSyncLoader(false);
             }
         });
     } else {
