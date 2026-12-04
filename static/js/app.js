@@ -231,36 +231,88 @@ function renderFamilySplitSummary() {
         return (state.user && uid === state.user.uid) ? `${base} (You)` : base;
     };
 
-    if (breakdownBox) {
-        breakdownBox.innerHTML = memberUids.map(uid => {
-            const paid = paidByMember[uid] || 0;
-            const share = shareByMember[uid] || 0;
-            const bal = net[uid] || 0;
-            const balClass = bal > 0.5 ? 'text-success' : (bal < -0.5 ? 'text-danger' : 'text-muted');
-            const balPrefix = bal > 0.5 ? '+' : '';
-            return `
-                <div class="col-12 col-md-6">
-                    <div class="p-3 rounded-3 border bg-body-tertiary h-100">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <span class="fw-bold small">👤 ${escapeHtml(nameOf(uid))}</span>
-                            <span class="fw-bold small ${balClass}">${balPrefix}${sym}${bal.toLocaleString(loc, { maximumFractionDigits: 2 })}</span>
-                        </div>
-                        <div class="d-flex justify-content-between text-muted" style="font-size: 0.74rem;">
-                            <span>Paid: <strong>${sym}${paid.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong></span>
-                            <span>Share: <strong>${sym}${share.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong></span>
-                        </div>
-                    </div>
-                </div>
-            `;
-        }).join('');
-    }
-
     if ((state.family.expenses || []).length === 0) {
         container.innerHTML = `<div class="text-center text-muted py-3"><i class="bi bi-inbox fs-4 d-block mb-1 opacity-50"></i>No records to settle yet.</div>`;
         if (breakdownBox) {
             breakdownBox.innerHTML = `<div class="col-12 text-center text-muted py-2 small">No split records yet.</div>`;
         }
         return;
+    }
+
+    if (breakdownBox) {
+        const famExps = state.family.expenses || [];
+        breakdownBox.innerHTML = memberUids.map(uid => {
+            const paid = paidByMember[uid] || 0;
+            const share = shareByMember[uid] || 0;
+            const bal = net[uid] || 0;
+            const balClass = bal > 0.5 ? 'text-success' : (bal < -0.5 ? 'text-danger' : 'text-muted');
+            const balPrefix = bal > 0.5 ? '+' : '';
+
+            // Who this member should pay or receive from
+            const memberTransfers = [
+                ...settlements.filter(s => s.from === uid).map(s =>
+                    `<div class="text-danger fw-semibold" style="font-size: 0.72rem;"><i class="bi bi-arrow-right-circle me-1"></i>Should pay <strong>${escapeHtml(nameOf(s.to))}</strong> ${sym}${s.amount.toLocaleString(loc, { maximumFractionDigits: 2 })}</div>`
+                ),
+                ...settlements.filter(s => s.to === uid).map(s =>
+                    `<div class="text-success fw-semibold" style="font-size: 0.72rem;"><i class="bi bi-arrow-left-circle me-1"></i>Should receive ${sym}${s.amount.toLocaleString(loc, { maximumFractionDigits: 2 })} from <strong>${escapeHtml(nameOf(s.from))}</strong></div>`
+                )
+            ].join('') || `<div class="text-success" style="font-size: 0.72rem;"><i class="bi bi-check-circle me-1"></i>Settled (₹0 due)</div>`;
+
+            // Itemized "For What" expenses involving this member
+            const itemRows = famExps.map(exp => {
+                const amt = Number(exp.amount) || 0;
+                if (amt <= 0) return '';
+                const payer = exp.paidByUid || exp.addedByUid || memberUids[0];
+                let splitList = Array.isArray(exp.splitWithUids) && exp.splitWithUids.length > 0
+                    ? exp.splitWithUids.filter(u => memberUids.includes(u))
+                    : memberUids;
+                if (splitList.length === 0) splitList = memberUids;
+                const iPaid = payer === uid;
+                const iShare = splitList.includes(uid);
+                if (!iPaid && !iShare) return '';
+
+                const eachShare = iShare ? (amt / splitList.length) : 0;
+                const itemNet = (iPaid ? amt : 0) - eachShare;
+                const title = escapeHtml(exp.description || exp.category || 'Expense');
+                const meta = getCategoryMeta(exp.category);
+                const emoji = meta?.emoji || '🧾';
+                const payerTxt = iPaid ? 'You paid' : `Paid by ${escapeHtml(nameOf(payer))}`;
+                const netBadge = itemNet > 0.5
+                    ? `<span class="text-success fw-semibold">+${sym}${itemNet.toLocaleString(loc, { maximumFractionDigits: 0 })}</span>`
+                    : (itemNet < -0.5 ? `<span class="text-danger fw-semibold">-${sym}${Math.abs(itemNet).toLocaleString(loc, { maximumFractionDigits: 0 })}</span>` : `<span class="text-muted">₹0</span>`);
+
+                return `
+                    <div class="d-flex justify-content-between align-items-center gap-2 py-1 border-top" style="font-size: 0.7rem;">
+                        <div class="min-w-0">
+                            <div class="text-truncate fw-semibold">${emoji} ${title}</div>
+                            <div class="text-muted text-truncate" style="font-size: 0.65rem;">${formatDateDisplay(exp.date)} • ${payerTxt}${iShare ? ` • Share ${sym}${eachShare.toLocaleString(loc, { maximumFractionDigits: 0 })}` : ''}</div>
+                        </div>
+                        <div class="flex-shrink-0">${netBadge}</div>
+                    </div>
+                `;
+            }).filter(Boolean).join('');
+
+            return `
+                <div class="col-12 col-md-6">
+                    <div class="p-3 rounded-3 border bg-body-tertiary h-100 d-flex flex-column justify-content-between">
+                        <div>
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="fw-bold small">👤 ${escapeHtml(nameOf(uid))}</span>
+                                <span class="fw-bold small ${balClass}">${balPrefix}${sym}${bal.toLocaleString(loc, { maximumFractionDigits: 2 })}</span>
+                            </div>
+                            <div class="d-flex justify-content-between text-muted mb-2" style="font-size: 0.74rem;">
+                                <span>Paid: <strong>${sym}${paid.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong></span>
+                                <span>Share: <strong>${sym}${share.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong></span>
+                            </div>
+                            <div class="p-2 rounded-2 bg-body border mb-2">
+                                ${memberTransfers}
+                            </div>
+                        </div>
+                        ${itemRows ? `<div class="mt-1"><div class="text-muted fw-semibold mb-1" style="font-size: 0.66rem;">FOR WHAT (${famExps.length > 0 ? 'ITEMIZED' : ''}):</div>${itemRows}</div>` : ''}
+                    </div>
+                </div>
+            `;
+        }).join('');
     }
 
     if (memberUids.length < 2) {
@@ -999,10 +1051,22 @@ function navigate(viewName, params = {}) {
         state.user = getOrCreateGuestUser();
     }
 
-    if (state.activeView !== viewName) {
+    const prevView = state.activeView;
+    if (prevView !== viewName) {
         triggerHaptic(8);
     }
     state.activeView = viewName;
+
+    if (!params.fromPopState && typeof history !== 'undefined' && history.pushState) {
+        try {
+            if (!history.state || !history.state.view) {
+                history.replaceState({ view: prevView || 'dashboard' }, '', `#${prevView || 'dashboard'}`);
+            }
+            if (prevView !== viewName) {
+                history.pushState({ view: viewName }, '', `#${viewName}`);
+            }
+        } catch (e) {}
+    }
 
     // Update Mobile Top Bar Tab Title
     const navTitleEl = document.getElementById('nav-brand-title');
@@ -7709,6 +7773,55 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('hide.bs.modal', () => {
         if (document.activeElement && typeof document.activeElement.blur === 'function') {
             document.activeElement.blur();
+        }
+    });
+
+    // Mobile hardware Back button handling via History API
+    let lastBackExitPrompt = 0;
+    try {
+        if (!history.state || !history.state.view) {
+            history.replaceState({ view: state.activeView || 'landing' }, '', `#${state.activeView || 'landing'}`);
+        }
+    } catch (e) {}
+
+    window.addEventListener('popstate', (e) => {
+        const lockOverlay = document.getElementById('app-lock-overlay');
+        if (lockOverlay && !lockOverlay.classList.contains('d-none')) {
+            try { history.pushState({ view: state.activeView }, '', `#${state.activeView}`); } catch (err) {}
+            return;
+        }
+
+        const openModal = document.querySelector('.modal.show');
+        if (openModal && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+            const inst = bootstrap.Modal.getInstance(openModal);
+            if (inst) inst.hide();
+            try { history.pushState({ view: state.activeView }, '', `#${state.activeView}`); } catch (err) {}
+            return;
+        }
+
+        const openDrawer = document.getElementById('mobileLeftDrawer');
+        if (openDrawer && openDrawer.classList.contains('show')) {
+            closeMobileDrawer();
+            try { history.pushState({ view: state.activeView }, '', `#${state.activeView}`); } catch (err) {}
+            return;
+        }
+
+        if (e.state && e.state.view && e.state.view !== state.activeView) {
+            navigate(e.state.view, { fromPopState: true });
+            return;
+        }
+
+        if (!['dashboard', 'landing'].includes(state.activeView)) {
+            navigate('dashboard', { fromPopState: true });
+            try { history.pushState({ view: 'dashboard' }, '', '#dashboard'); } catch (err) {}
+            return;
+        }
+
+        const now = Date.now();
+        if (now - lastBackExitPrompt > 2000) {
+            lastBackExitPrompt = now;
+            showToast("Press back again to exit", "info");
+            try { history.pushState({ view: state.activeView }, '', `#${state.activeView}`); } catch (err) {}
         }
     });
     initSharedGeminiKeyListener();
