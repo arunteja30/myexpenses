@@ -329,6 +329,200 @@ function setupFamilyListeners(familyId) {
     });
 }
 
+function renderFamilySplitFormOptions(selectedPaidByUid = null, selectedSplitUids = null) {
+    const box = document.getElementById('family-split-options');
+    const paidBySel = document.getElementById('expense-paid-by');
+    const splitBox = document.getElementById('expense-split-members');
+    if (!box || !paidBySel || !splitBox) return;
+
+    if (!isFamilyMode()) {
+        box.classList.add('d-none');
+        return;
+    }
+
+    box.classList.remove('d-none');
+    const membersObj = state.family?.members || {};
+    const entries = Object.entries(membersObj);
+    if (entries.length === 0 && state.user) {
+        entries.push([state.user.uid, { name: state.profile.username || state.user.email || 'You' }]);
+    }
+
+    const defaultPaidUid = selectedPaidByUid || (state.user ? state.user.uid : entries[0]?.[0]);
+    paidBySel.innerHTML = entries.map(([uid, m]) => {
+        const label = m.name || m.email || 'Member';
+        const isMe = state.user && uid === state.user.uid;
+        return `<option value="${escapeHtml(uid)}" ${uid === defaultPaidUid ? 'selected' : ''}>${escapeHtml(label)}${isMe ? ' (You)' : ''}</option>`;
+    }).join('');
+
+    const splitSet = Array.isArray(selectedSplitUids) && selectedSplitUids.length > 0
+        ? new Set(selectedSplitUids)
+        : new Set(entries.map(([uid]) => uid));
+
+    splitBox.innerHTML = entries.map(([uid, m]) => {
+        const label = m.name || m.email || 'Member';
+        const checked = splitSet.has(uid) ? 'checked' : '';
+        const safeId = `split-mem-${uid.replace(/[^a-zA-Z0-9_-]/g, '')}`;
+        return `
+            <div>
+                <input type="checkbox" class="btn-check split-member-cb" id="${safeId}" value="${escapeHtml(uid)}" ${checked} onchange="updateFamilySplitPreview()">
+                <label class="btn btn-outline-success btn-sm rounded-pill py-1 px-2" for="${safeId}" style="font-size: 0.72rem;">
+                    👤 ${escapeHtml(label)}
+                </label>
+            </div>
+        `;
+    }).join('');
+    updateFamilySplitPreview();
+}
+
+function updateFamilySplitPreview() {
+    const previewEl = document.getElementById('family-split-preview');
+    if (!previewEl || !isFamilyMode()) return;
+    const amt = parseFloat(document.getElementById('expense-amount')?.value) || 0;
+    const checked = Array.from(document.querySelectorAll('.split-member-cb:checked')).map(cb => cb.value);
+    const count = checked.length;
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+    if (count === 0) {
+        previewEl.innerHTML = `<span class="text-warning">Select at least 1 person to split with.</span>`;
+        return;
+    }
+    const perPerson = amt > 0 ? amt / count : 0;
+    previewEl.textContent = amt > 0
+        ? `Split between ${count} ${count === 1 ? 'person' : 'people'} • ${sym}${perPerson.toLocaleString(loc, { maximumFractionDigits: 2 })} each`
+        : `Splitting equally between ${count} ${count === 1 ? 'person' : 'people'}`;
+}
+
+function selectAllSplitMembers(checked = true) {
+    document.querySelectorAll('.split-member-cb').forEach(cb => {
+        cb.checked = !!checked;
+    });
+    updateFamilySplitPreview();
+}
+
+function renderFamilySplitSummary() {
+    const card = document.getElementById('family-split-card');
+    const container = document.getElementById('family-split-summary');
+    if (!card || !container) return;
+
+    if (!isFamilyMode()) {
+        card.classList.add('d-none');
+        return;
+    }
+    card.classList.remove('d-none');
+
+    const membersObj = state.family?.members || {};
+    const memberUids = Object.keys(membersObj);
+    if (memberUids.length < 2) {
+        container.innerHTML = `<div class="text-muted">Invite at least 1 more family member to calculate automatic bill splits.</div>`;
+        return;
+    }
+
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+    const net = {};
+    memberUids.forEach(uid => { net[uid] = 0; });
+
+    (state.family.expenses || []).forEach(exp => {
+        const amt = Number(exp.amount) || 0;
+        if (amt <= 0) return;
+        const payer = exp.paidByUid || exp.addedByUid || memberUids[0];
+        if (net[payer] === undefined) net[payer] = 0;
+
+        let splitList = Array.isArray(exp.splitWithUids) && exp.splitWithUids.length > 0
+            ? exp.splitWithUids.filter(u => memberUids.includes(u) || net[u] !== undefined)
+            : memberUids;
+        if (splitList.length === 0) splitList = memberUids;
+
+        net[payer] += amt;
+        const share = amt / splitList.length;
+        splitList.forEach(u => {
+            if (net[u] === undefined) net[u] = 0;
+            net[u] -= share;
+        });
+    });
+
+    const debtors = [];
+    const creditors = [];
+    Object.entries(net).forEach(([uid, bal]) => {
+        if (bal < -0.5) debtors.push({ uid, amt: -bal });
+        else if (bal > 0.5) creditors.push({ uid, amt: bal });
+    });
+    debtors.sort((a, b) => b.amt - a.amt);
+    creditors.sort((a, b) => b.amt - a.amt);
+
+    const settlements = [];
+    let i = 0, j = 0;
+    while (i < debtors.length && j < creditors.length) {
+        const pay = Math.min(debtors[i].amt, creditors[j].amt);
+        if (pay >= 1) {
+            settlements.push({ from: debtors[i].uid, to: creditors[j].uid, amount: Math.round(pay * 100) / 100 });
+        }
+        debtors[i].amt -= pay;
+        creditors[j].amt -= pay;
+        if (debtors[i].amt < 0.5) i++;
+        if (creditors[j].amt < 0.5) j++;
+    }
+
+    const myUid = state.user?.uid;
+    const myNet = myUid && net[myUid] !== undefined ? net[myUid] : 0;
+    let mySummaryHtml = '';
+    if (myNet > 0.5) {
+        mySummaryHtml = `<div class="p-2 px-3 rounded-3 bg-success-subtle text-success fw-bold mb-2"><i class="bi bi-arrow-down-left-circle me-1"></i>Overall, you get back ${sym}${myNet.toLocaleString(loc, { maximumFractionDigits: 2 })}</div>`;
+    } else if (myNet < -0.5) {
+        mySummaryHtml = `<div class="p-2 px-3 rounded-3 bg-danger-subtle text-danger fw-bold mb-2"><i class="bi bi-arrow-up-right-circle me-1"></i>Overall, you need to pay ${sym}${Math.abs(myNet).toLocaleString(loc, { maximumFractionDigits: 2 })}</div>`;
+    } else {
+        mySummaryHtml = `<div class="p-2 px-3 rounded-3 bg-body-tertiary text-success fw-semibold mb-2"><i class="bi bi-check-circle-fill me-1"></i>Your family balance is ₹0 (settled)</div>`;
+    }
+
+    if (settlements.length === 0) {
+        container.innerHTML = `${mySummaryHtml}<div class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>All settled up! Everyone's family share is balanced.</div>`;
+        return;
+    }
+
+    const nameOf = (uid) => {
+        const m = membersObj[uid];
+        const base = m ? (m.name || m.email || 'Member') : 'Member';
+        return (state.user && uid === state.user.uid) ? `${base} (You)` : base;
+    };
+
+    container.innerHTML = mySummaryHtml + settlements.map(s => `
+        <div class="d-flex justify-content-between align-items-center gap-2 py-2 border-bottom last-border-0 flex-wrap">
+            <div>
+                <span class="fw-bold text-danger">${escapeHtml(nameOf(s.from))}</span>
+                <span class="text-muted"> owes </span>
+                <span class="fw-bold text-success">${escapeHtml(nameOf(s.to))}</span>
+                <strong class="ms-1">${sym}${s.amount.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong>
+            </div>
+            <button type="button" class="btn btn-sm btn-outline-success rounded-pill py-0 px-2" style="font-size: 0.72rem;"
+                onclick="recordFamilySettlement('${escapeHtml(s.from)}', '${escapeHtml(s.to)}', ${s.amount})">
+                Settle Up
+            </button>
+        </div>
+    `).join('');
+}
+
+async function recordFamilySettlement(fromUid, toUid, amount) {
+    if (!isFamilyMode()) return;
+    const membersObj = state.family?.members || {};
+    const fromName = membersObj[fromUid]?.name || 'Member';
+    const toName = membersObj[toUid]?.name || 'Member';
+    if (!confirm(`Record settlement: ${fromName} paid ${toName} ${getCurrencySymbol()}${amount}?`)) return;
+
+    await saveExpenseRecord({
+        amount: Number(amount),
+        category: 'Debt',
+        expense_type: 'wanted',
+        date: new Date().toISOString().split('T')[0],
+        description: `Settlement: ${fromName} → ${toName}`,
+        payment_method: 'savings',
+        paidByUid: fromUid,
+        paidByName: fromName,
+        splitWithUids: [toUid],
+        isSettlement: true
+    });
+    renderFamilySplitSummary();
+}
+
 function setWorkspaceMode(mode) {
     if (mode === 'family' && !(state.family && state.family.id)) {
         showToast("Create or join a Family Group in Settings first.", "info");
@@ -393,6 +587,8 @@ function renderFamilyUI() {
     const bannerName = document.getElementById('family-banner-name');
     if (banner) banner.classList.toggle('d-none', !inFamilyMode);
     if (bannerName) bannerName.textContent = state.family?.name || 'Household';
+    renderFamilySplitFormOptions();
+    renderFamilySplitSummary();
 
     const statusBadge = document.getElementById('family-status-badge');
     const setupBox = document.getElementById('family-setup-box');
@@ -638,7 +834,7 @@ async function saveExpenseRecord(expenseData, editId = null) {
 async function deleteExpenseRecord(id) {
     const familyMode = isFamilyMode();
     const targetList = familyMode ? state.family.expenses : state.expenses;
-    const idx = targetList.findIndex(e => e.id === id);
+    const idx = targetList.findIndex(e => String(e.id) === String(id));
     if (idx !== -1) {
         const removed = targetList[idx];
         targetList.splice(idx, 1);
@@ -770,14 +966,16 @@ async function syncLocalDataToCloud(uid) {
             const localSavedCtrl = Number(state.profile.saved_by_control) || 0;
             const cloudSavedCtrl = Number(cloudProfile.saved_by_control) || 0;
 
+            const cloudUsername = (cloudProfile.username && cloudProfile.username !== 'Guest') ? cloudProfile.username : '';
+            const localUsername = (state.profile.username && state.profile.username !== 'Guest') ? state.profile.username : '';
             const mergedProfile = {
-                username: cloudProfile.username || state.profile.username || 'User',
+                username: cloudUsername || localUsername || 'User',
                 monthly_income: cloudIncome > 0 && localIncome === 0 ? cloudIncome : (localIncome > 0 ? localIncome : cloudIncome),
                 emergency_fund_balance: cloudEmergency > 0 && localEmergency === 0 ? cloudEmergency : (localEmergency > 0 ? localEmergency : cloudEmergency),
                 saved_by_control: Math.max(localSavedCtrl, cloudSavedCtrl)
             };
 
-            if (!cloudProfileSnap.exists() || localIncome > 0 || localEmergency > 0 || localSavedCtrl > 0) {
+            if (!cloudProfileSnap.exists() || (!cloudUsername && localUsername) || localIncome > 0 || localEmergency > 0 || localSavedCtrl > 0) {
                 await db.ref(`users/${uid}/profile`).update(mergedProfile);
             }
         }
@@ -1533,6 +1731,7 @@ async function handleCreateCustomCategory(e) {
     renderCategoryLimitsInputs();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
+    renderFamilySplitSummary();
     updateBudgetsUI();
     if (state.activeView === 'dashboard') renderDashboard();
 
@@ -1584,6 +1783,7 @@ async function handleDeleteCustomCategory(id) {
     renderCategoryLimitsInputs();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
+    renderFamilySplitSummary();
     updateBudgetsUI();
     if (state.activeView === 'dashboard') renderDashboard();
 
@@ -1758,6 +1958,7 @@ function clearSessionDataOnLogout(prevUid) {
     renderCategoryDropdowns();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
+    renderFamilySplitSummary();
     updateNetWorthDisplay();
     renderDashboard();
     renderExpensesTable();
@@ -1833,6 +2034,7 @@ function setupUserDataListeners(uid) {
             persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
             renderCreditCardsDropdown();
             renderCreditCardsSummary();
+    renderFamilySplitSummary();
         }
     });
 
@@ -2258,6 +2460,7 @@ function renderDashboard() {
     renderCategoryBudgets(categoryMonthTotals);
     renderSubscriptions();
     renderCreditCardsSummary();
+    renderFamilySplitSummary();
     renderWishlist();
     calculateLatteFactor();
     updateGreeting();
@@ -3003,6 +3206,7 @@ function adjustCreditCardBalance(cardId, delta) {
     updateNetWorthDisplay();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
+    renderFamilySplitSummary();
 
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
         try {
@@ -3380,6 +3584,7 @@ async function handleSaveCreditCard(e) {
 
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
+    renderFamilySplitSummary();
     updateNetWorthDisplay();
 
     const cardSel = document.getElementById('expense-card-id');
@@ -3413,6 +3618,7 @@ async function deleteCreditCard(id) {
 
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
+    renderFamilySplitSummary();
     updateNetWorthDisplay();
     showToast("Credit card removed.", "info");
 
@@ -3463,6 +3669,7 @@ async function handlePayCardBill(e) {
 
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
+    renderFamilySplitSummary();
     updateNetWorthDisplay();
     if (state.activeView === 'dashboard') renderDashboard();
 
@@ -5551,7 +5758,24 @@ function renderRecentExpensesTable() {
                                     ? `<span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.63rem;">💳 ${escapeHtml(exp.card_name || 'Credit Card')}</span>`
                                     : `<span class="badge bg-info-subtle text-info border border-info-subtle" style="font-size: 0.63rem;">🏦 Savings/UPI</span>`
                                 }
-                                ${exp.addedByName ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(exp.addedByName)}</span>` : ''}
+                                ${exp.paidByName ? (() => {
+                                    const splitUids = Array.isArray(exp.splitWithUids) && exp.splitWithUids.length ? exp.splitWithUids : Object.keys(state.family?.members || {});
+                                    const splitCount = Math.max(1, splitUids.length);
+                                    const eachAmt = (Number(exp.amount) || 0) / splitCount;
+                                    const myUid = state.user?.uid;
+                                    let myBadge = '';
+                                    if (myUid && exp.paidByUid) {
+                                        const iPaid = exp.paidByUid === myUid;
+                                        const iAmInSplit = splitUids.includes(myUid);
+                                        if (iPaid && splitCount > (iAmInSplit ? 1 : 0)) {
+                                            const back = iAmInSplit ? (Number(exp.amount) - eachAmt) : Number(exp.amount);
+                                            if (back > 0.5) myBadge = ` • Get back ${sym}${back.toLocaleString(loc, { maximumFractionDigits: 0 })}`;
+                                        } else if (!iPaid && iAmInSplit) {
+                                            myBadge = ` • You owe ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}`;
+                                        }
+                                    }
+                                    return `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 Paid: ${escapeHtml(exp.paidByName)} • ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}/ea${myBadge}</span>`;
+                                })() : (exp.addedByName ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(exp.addedByName)}</span>` : '')}
                             </div>
                         </div>
                     </div>
@@ -5713,30 +5937,41 @@ async function deleteSelectedExpenses() {
         return;
     }
 
-    const idsToDelete = new Set(selectedExpenseIds);
-    state.expenses.filter(e => idsToDelete.has(e.id)).forEach(exp => {
-        if (exp.payment_method === 'credit_card') {
-            adjustCreditCardBalance(exp.card_id, -(Number(exp.amount) || 0));
-        }
-    });
-    state.expenses = state.expenses.filter(e => !idsToDelete.has(e.id));
-    persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+    const familyMode = isFamilyMode();
+    const idsToDelete = new Set(Array.from(selectedExpenseIds).map(String));
+    const currentList = familyMode ? (state.family.expenses || []) : (state.expenses || []);
+
+    if (!familyMode) {
+        currentList.filter(e => idsToDelete.has(String(e.id))).forEach(exp => {
+            if (exp.payment_method === 'credit_card') {
+                adjustCreditCardBalance(exp.card_id, -(Number(exp.amount) || 0));
+            }
+        });
+        state.expenses = currentList.filter(e => !idsToDelete.has(String(e.id)));
+        persistLocalData(STORAGE_KEYS.EXPENSES, state.expenses);
+    } else {
+        state.family.expenses = currentList.filter(e => !idsToDelete.has(String(e.id)));
+        persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+    }
 
     // Clean any matching items from offline queue
     try {
         const queue = JSON.parse(localStorage.getItem('myexpenses_offline_queue') || '[]');
         if (queue.length > 0) {
-            const remainingQueue = queue.filter(item => !idsToDelete.has(item.id));
+            const remainingQueue = queue.filter(item => !idsToDelete.has(String(item.id)));
             localStorage.setItem('myexpenses_offline_queue', JSON.stringify(remainingQueue));
         }
     } catch (e) {}
 
     // Cloud multi-path delete if logged in
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        const cloudPath = familyMode
+            ? `families/${state.family.id}/expenses`
+            : `users/${state.user.uid}/expenses`;
         try {
             const updates = {};
             idsToDelete.forEach(id => { updates[id] = null; });
-            await db.ref(`users/${state.user.uid}/expenses`).update(updates);
+            await db.ref(cloudPath).update(updates);
         } catch (err) {
             console.warn("Cloud bulk delete notice:", err);
         }
@@ -5917,7 +6152,24 @@ function renderExpensesTable() {
                                     ? `<span class="badge bg-danger-subtle text-danger border border-danger-subtle" style="font-size: 0.63rem;">💳 ${escapeHtml(exp.card_name || 'Credit Card')}</span>`
                                     : `<span class="badge bg-info-subtle text-info border border-info-subtle" style="font-size: 0.63rem;">🏦 Savings/UPI</span>`
                                 }
-                                ${exp.addedByName ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(exp.addedByName)}</span>` : ''}
+                                ${exp.paidByName ? (() => {
+                                    const splitUids = Array.isArray(exp.splitWithUids) && exp.splitWithUids.length ? exp.splitWithUids : Object.keys(state.family?.members || {});
+                                    const splitCount = Math.max(1, splitUids.length);
+                                    const eachAmt = (Number(exp.amount) || 0) / splitCount;
+                                    const myUid = state.user?.uid;
+                                    let myBadge = '';
+                                    if (myUid && exp.paidByUid) {
+                                        const iPaid = exp.paidByUid === myUid;
+                                        const iAmInSplit = splitUids.includes(myUid);
+                                        if (iPaid && splitCount > (iAmInSplit ? 1 : 0)) {
+                                            const back = iAmInSplit ? (Number(exp.amount) - eachAmt) : Number(exp.amount);
+                                            if (back > 0.5) myBadge = ` • Get back ${sym}${back.toLocaleString(loc, { maximumFractionDigits: 0 })}`;
+                                        } else if (!iPaid && iAmInSplit) {
+                                            myBadge = ` • You owe ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}`;
+                                        }
+                                    }
+                                    return `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 Paid: ${escapeHtml(exp.paidByName)} • ${sym}${eachAmt.toLocaleString(loc, { maximumFractionDigits: 0 })}/ea${myBadge}</span>`;
+                                })() : (exp.addedByName ? `<span class="badge bg-success-subtle text-success border border-success-subtle" style="font-size: 0.63rem;">👤 ${escapeHtml(exp.addedByName)}</span>` : '')}
                             </div>
                         </div>
                     </div>
@@ -5926,10 +6178,10 @@ function renderExpensesTable() {
                             ${sym}${Number(exp.amount).toLocaleString(loc, { minimumFractionDigits: 2 })}
                         </div>
                         <div class="d-flex justify-content-end gap-2 mt-1">
-                            <button class="btn btn-sm btn-link text-primary p-0" onclick="editExpense('${exp.id}')">
+                            <button type="button" class="btn btn-sm btn-link text-primary p-0" onclick="event.stopPropagation(); editExpense('${escapeHtml(String(exp.id))}')">
                                 <i class="bi bi-pencil"></i>
                             </button>
-                            <button class="btn btn-sm btn-link text-danger p-0" onclick="deleteExpense('${exp.id}')">
+                            <button type="button" class="btn btn-sm btn-link text-danger p-0" onclick="event.stopPropagation(); deleteExpense('${escapeHtml(String(exp.id))}')">
                                 <i class="bi bi-trash"></i>
                             </button>
                         </div>
@@ -6004,6 +6256,7 @@ function resetExpenseForm() {
     renderCreditCardsDropdown();
     toggleExpenseCardSelector();
     toggleTxEntryMode();
+    renderFamilySplitFormOptions();
 }
 
 const AUTO_CATEGORY_RULES = [
@@ -6285,13 +6538,23 @@ async function executeExpenseFormSave() {
         card_name: cardName
     };
 
+    if (isFamilyMode()) {
+        const paidByUid = document.getElementById('expense-paid-by')?.value || state.user.uid;
+        const membersObj = state.family?.members || {};
+        const paidMember = membersObj[paidByUid];
+        expenseData.paidByUid = paidByUid;
+        expenseData.paidByName = paidMember ? (paidMember.name || paidMember.email || 'Member') : (state.profile.username || 'Member');
+        const checkedSplit = Array.from(document.querySelectorAll('.split-member-cb:checked')).map(cb => cb.value);
+        expenseData.splitWithUids = checkedSplit.length > 0 ? checkedSplit : Object.keys(membersObj);
+    }
+
     await saveExpenseRecord(expenseData, editId || null);
     resetExpenseForm();
     navigate('dashboard');
 }
 
 function editExpense(id) {
-    const exp = getActiveExpenses().find(e => e.id === id);
+    const exp = getActiveExpenses().find(e => String(e.id) === String(id));
     if (!exp) return;
 
     const txModeExpense = document.getElementById('tx-mode-expense');
@@ -6313,6 +6576,7 @@ function editExpense(id) {
         const cardSel = document.getElementById('expense-card-id');
         if (cardSel) cardSel.value = exp.card_id;
     }
+    renderFamilySplitFormOptions(exp.paidByUid || null, exp.splitWithUids || null);
     document.getElementById('expense-form-title').innerHTML = '<i class="bi bi-pencil-square text-primary me-2"></i>Edit Expense';
     document.getElementById('expense-submit-btn').textContent = 'Update Expense';
 
@@ -6857,8 +7121,15 @@ async function handleUpdateProfile(e) {
                 monthly_income: income,
                 emergency_fund_balance: emergency
             });
+            if (typeof auth !== 'undefined' && auth && auth.currentUser && username) {
+                auth.currentUser.updateProfile({ displayName: username }).catch(() => {});
+            }
+            if (state.family && state.family.id) {
+                db.ref(`families/${state.family.id}/members/${state.user.uid}`).update({ name: username }).catch(() => {});
+            }
         } catch (err) {
             console.warn("Cloud profile update failed:", err);
+            showToast("Saved locally, but cloud sync failed. Check connection or RTDB rules.", "warning");
         }
     }
 }
@@ -7460,6 +7731,7 @@ function handleImportJSON(event) {
                 persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
                 renderCreditCardsDropdown();
                 renderCreditCardsSummary();
+    renderFamilySplitSummary();
             }
             if (Array.isArray(data.incomes)) {
                 state.incomes = data.incomes;
@@ -7576,6 +7848,7 @@ document.addEventListener('DOMContentLoaded', () => {
     renderCategoryLimitsInputs();
     renderCreditCardsDropdown();
     renderCreditCardsSummary();
+    renderFamilySplitSummary();
     updateBudgetsUI();
     initGeminiSettingsUI();
     renderAiStatusBanner();
@@ -7622,7 +7895,9 @@ async function preloadUserCloudData(uid) {
         const userData = userSnap.val();
         if (userData) {
             if (userData.profile) {
-                state.profile = { ...state.profile, ...userData.profile };
+                const cleanedProfile = { ...userData.profile };
+                if (cleanedProfile.username === 'Guest') delete cleanedProfile.username;
+                state.profile = { ...state.profile, ...cleanedProfile };
                 persistLocalData(STORAGE_KEYS.PROFILE, state.profile);
             }
             if (userData.goal) {
@@ -7719,12 +7994,12 @@ async function preloadUserCloudData(uid) {
                     if (drawerUnauth) drawerUnauth.classList.add('d-none');
                     if (drawerAuth) drawerAuth.classList.remove('d-none');
 
-                    await withTimeout(preloadUserCloudData(user.uid), 4500);
+                    await withTimeout(preloadUserCloudData(user.uid), 8000);
                     if (!state.profile.username || state.profile.username === 'Guest') {
                         state.profile.username = user.displayName || (user.email ? user.email.split('@')[0] : 'User');
                     }
                     setupUserDataListeners(user.uid);
-                    await withTimeout(syncLocalDataToCloud(user.uid), 3500);
+                    await withTimeout(syncLocalDataToCloud(user.uid), 4500);
                     initSharedGeminiKeyListener();
 
                     updateUserUI();
@@ -7737,6 +8012,7 @@ async function preloadUserCloudData(uid) {
                     renderCategoryDropdowns();
                     renderCreditCardsDropdown();
                     renderCreditCardsSummary();
+    renderFamilySplitSummary();
                     updateNetWorthDisplay();
                     renderDashboard();
                     renderExpensesTable();
@@ -7979,7 +8255,7 @@ function applyPrivacyMasking() {
         '#stat-503020-needs', '#stat-503020-wants', '#stat-503020-savings',
         '#dash-503020-advice', '#dash-goal-advice', '#dash-category-budgets',
         '#dash-wishlist-container', '#dash-subscriptions-list', '#dash-credit-cards-list',
-        '#cards-page-list', '#cards-due-alerts',
+        '#family-split-summary', '#cards-page-list', '#cards-due-alerts',
         '#rep-top-categories', '#rep-savings-advice'
     ];
     if (hidden) {
