@@ -64,6 +64,12 @@ const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
     const pathname = decodeURIComponent(reqUrl.pathname);
 
+    if (pathname === '/health') {
+        enhanceRes(res);
+        res.status(200).json({ status: 'ok', uptime: Math.round(process.uptime()) });
+        return;
+    }
+
     if (pathname === '/api/gemini' || pathname === '/api/notify') {
         const allowedOrigin = process.env.ALLOWED_ORIGIN || '*';
         res.setHeader('Access-Control-Allow-Origin', allowedOrigin);

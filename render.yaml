@@ -2,5 +2,5 @@ services:
   - type: web
     name: spendwise-app
     env: node
-    buildCommand: ""
+    buildCommand: "npm install"
     startCommand: "node server.js"
