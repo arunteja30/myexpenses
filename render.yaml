@@ -1,10 +1,6 @@
 services:
   - type: web
-    name: expense-manager-static
-    env: static
+    name: spendwise-app
+    env: node
     buildCommand: ""
-    staticPublishPath: .
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
+    startCommand: "node server.js"

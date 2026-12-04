@@ -42,9 +42,10 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=115" rel="stylesheet">
+    <link href="static/css/style.css?v=118" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -136,11 +137,18 @@
                     </div>
                 </div>
 
-                <!-- Mobile 1-Tap Privacy Eye Toggle -->
-                <button type="button" class="btn btn-sm btn-light border rounded-circle d-flex d-lg-none align-items-center justify-content-center flex-shrink-0"
-                    onclick="togglePrivacyMode()" title="Hide / Show Balances" style="width: 34px; height: 34px;">
-                    <i class="bi bi-eye privacy-eye-icon" style="font-size: 0.9rem;"></i>
-                </button>
+                <!-- Mobile 1-Tap Notification Bell & Privacy Eye Toggle -->
+                <div class="d-flex d-lg-none align-items-center gap-1 flex-shrink-0">
+                    <button type="button" class="btn btn-sm btn-light border rounded-circle d-flex align-items-center justify-content-center position-relative"
+                        onclick="openNotificationsModal()" title="Notifications" style="width: 34px; height: 34px;">
+                        <i class="bi bi-bell" style="font-size: 0.9rem;"></i>
+                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none notif-count-badge" style="font-size: 0.58rem;">0</span>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-light border rounded-circle d-flex align-items-center justify-content-center"
+                        onclick="togglePrivacyMode()" title="Hide / Show Balances" style="width: 34px; height: 34px;">
+                        <i class="bi bi-eye privacy-eye-icon" style="font-size: 0.9rem;"></i>
+                    </button>
+                </div>
 
                 <!-- Desktop Search Bar -->
                 <div class="d-none d-lg-flex align-items-center flex-grow-1" style="max-width: 380px;">
@@ -171,6 +179,13 @@
                         title="Network status" style="font-size: 0.72rem;">
                         <i class="bi bi-wifi text-success"></i>
                     </span>
+
+                    <!-- Notification Bell (Desktop) -->
+                    <button type="button" class="btn btn-sm btn-light border py-1 px-2 rounded-circle d-none d-lg-inline-flex align-items-center justify-content-center position-relative"
+                        onclick="openNotificationsModal()" title="Notifications" style="width: 32px; height: 32px;">
+                        <i class="bi bi-bell" style="font-size: 0.85rem;"></i>
+                        <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger d-none notif-count-badge" style="font-size: 0.58rem;">0</span>
+                    </button>
 
                     <!-- Privacy Blur Toggle Button (Desktop) -->
                     <button type="button" class="btn btn-sm btn-light border py-1 px-2 rounded-circle d-none d-lg-inline-flex align-items-center justify-content-center" onclick="togglePrivacyMode()"
@@ -2988,6 +3003,26 @@
         </div>
     </div>
 
+    <!-- Modal: Notifications Center -->
+    <div class="modal fade" id="notificationsModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content border-0 shadow">
+                <div class="modal-header py-2 px-3">
+                    <h6 class="modal-title fw-bold mb-0"><i class="bi bi-bell-fill text-primary me-2"></i>Notifications</h6>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary rounded-pill py-0 px-2" id="btn-enable-push-notif" onclick="requestBrowserNotifications()" style="font-size: 0.72rem;">
+                            <i class="bi bi-broadcast me-1"></i>Enable Alerts
+                        </button>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                    </div>
+                </div>
+                <div class="modal-body p-3" id="notifications-list">
+                    <!-- Populated dynamically -->
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- Modal: Password Verification to Clear All Expenses -->
     <div class="modal fade" id="clearExpensesPasswordModal" tabindex="-1"
         aria-labelledby="clearExpensesPasswordModalLabel" aria-hidden="true">
@@ -3113,7 +3148,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script type="module" src="static/js/app.js?v=115"></script>
+    <script type="module" src="static/js/app.js?v=118"></script>
 </body>
 
 </html>

@@ -1,5 +1,8 @@
 {
   "rules": {
+    "app_config": {
+      ".read": "auth != null"
+    },
     "users": {
       "$uid": {
         ".read": "auth != null && auth.uid === $uid",

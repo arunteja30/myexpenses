@@ -2,7 +2,7 @@
  * Service Worker for Smart Expense Manager (Static PWA)
  */
 
-const CACHE_NAME = 'expense-manager-static-v115';
+const CACHE_NAME = 'expense-manager-static-v118';
 
 const STATIC_ASSETS = [
     './',
@@ -28,7 +28,8 @@ const STATIC_ASSETS = [
     'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
     'https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js',
     'https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js',
-    'https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js'
+    'https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js',
+    'https://www.gstatic.com/firebasejs/9.23.0/firebase-messaging-compat.js'
 ];
 
 // Install: Cache critical static assets
@@ -122,6 +123,48 @@ self.addEventListener('fetch', (event) => {
                 }
                 return networkResponse;
             });
+        })
+    );
+});
+
+// Background Push Notification Listener (wakes PWA even when closed)
+self.addEventListener('push', (event) => {
+    let payload = {};
+    try {
+        payload = event.data ? event.data.json() : {};
+    } catch (e) {
+        payload = { notification: { title: 'SpendWise', body: event.data ? event.data.text() : 'New financial alert' } };
+    }
+
+    const notif = payload.notification || payload.data || {};
+    const title = notif.title || 'SpendWise Alert';
+    const body = notif.body || 'You have a new update in SpendWise.';
+    const targetUrl = notif.url || payload.fcmOptions?.link || './index.html';
+
+    event.waitUntil(
+        self.registration.showNotification(title, {
+            body,
+            icon: 'static/icons/icon-192x192.png',
+            badge: 'static/icons/icon-96x96.png',
+            tag: notif.tag || 'spendwise-push',
+            data: { url: targetUrl }
+        })
+    );
+});
+
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const targetUrl = (event.notification.data && event.notification.data.url) || './index.html';
+    event.waitUntil(
+        clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+            for (const client of clientList) {
+                if ('focus' in client) {
+                    return client.focus();
+                }
+            }
+            if (clients.openWindow) {
+                return clients.openWindow(targetUrl);
+            }
         })
     );
 });

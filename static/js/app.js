@@ -449,6 +449,7 @@ async function recordFamilySettlement(fromUid, toUid, amount) {
     if (isFirebaseReady && db && !state.user.isGuest && navigator.onLine) {
         try {
             await db.ref(`families/${state.family.id}/settlementRequests/${reqId}`).set(reqObj);
+            sendBackgroundPush([toUid], 'Settlement Request', `${fromName} sent ${sym}${amount} for your approval.`, '/#family-splits', `stl_${reqId}`);
         } catch (err) {
             console.warn("Settlement request cloud sync failed:", err);
         }
@@ -483,6 +484,7 @@ async function acceptFamilySettlement(reqId) {
                 status: 'accepted',
                 acceptedAt: req.acceptedAt
             });
+            sendBackgroundPush([req.fromUid], 'Settlement Accepted', `${req.toName} accepted your ${getCurrencySymbol()}${req.amount} settlement.`, '/#family-splits', `stl_acc_${reqId}`);
         } catch (err) {
             console.warn("Accept settlement cloud sync failed:", err);
         }
@@ -494,6 +496,30 @@ async function acceptFamilySettlement(reqId) {
 
 async function declineFamilySettlement(reqId) {
     if (!isFamilyMode() || !state.family?.settlementRequests?.[reqId]) return;
+    const req = state.family.settlementRequests[reqId];
+    const isReceiverDeclining = Boolean(state.user && req.toUid === state.user.uid && req.status === 'pending');
+
+    if (isReceiverDeclining) {
+        req.status = 'declined';
+        req.declinedAt = new Date().toISOString();
+        persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+        renderFamilySplitSummary();
+        showToast("Settlement request declined.", "info");
+
+        if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+            try {
+                await db.ref(`families/${state.family.id}/settlementRequests/${reqId}`).update({
+                    status: 'declined',
+                    declinedAt: req.declinedAt
+                });
+                sendBackgroundPush([req.fromUid], 'Settlement Declined', `${req.toName} declined your ${getCurrencySymbol()}${req.amount} settlement.`, '/#family-splits', `stl_dec_${reqId}`);
+            } catch (err) {
+                console.warn("Decline settlement cloud sync failed:", err);
+            }
+        }
+        return;
+    }
+
     delete state.family.settlementRequests[reqId];
     persistLocalData(STORAGE_KEYS.FAMILY, state.family);
     renderFamilySplitSummary();
@@ -581,6 +607,7 @@ function renderFamilyUI() {
     }
     renderFamilySplitFormOptions();
     renderFamilySplitSummary();
+    refreshNotificationsBadge();
 
     const statusBadge = document.getElementById('family-status-badge');
     const setupBox = document.getElementById('family-setup-box');
@@ -813,6 +840,22 @@ async function saveExpenseRecord(expenseData, editId = null) {
             : `users/${state.user.uid}/expenses/${id}`;
         try {
             await db.ref(cloudPath).set(fullExpense);
+            if (familyMode && !editId && !fullExpense.isSettlement) {
+                const splitTargets = (Array.isArray(fullExpense.splitWithUids) && fullExpense.splitWithUids.length > 0
+                    ? fullExpense.splitWithUids
+                    : Object.keys(state.family?.members || {})
+                ).filter(u => u && u !== state.user.uid);
+                if (splitTargets.length > 0) {
+                    const payerLabel = fullExpense.paidByName || fullExpense.addedByName || 'Member';
+                    sendBackgroundPush(
+                        splitTargets,
+                        'New Family Split',
+                        `${payerLabel} added ${getCurrencySymbol()}${fullExpense.amount} (${fullExpense.description || fullExpense.category})`,
+                        '/#family-splits',
+                        `famsplit_${id}`
+                    );
+                }
+            }
         } catch (err) {
             console.warn("Cloud sync queued for expense:", err);
             if (!familyMode) saveExpenseOffline(fullExpense);
@@ -2467,6 +2510,7 @@ function renderDashboard() {
     renderSubscriptions();
     renderCreditCardsSummary();
     renderFamilySplitSummary();
+    refreshNotificationsBadge();
     renderWishlist();
     calculateLatteFactor();
     updateGreeting();
@@ -4362,6 +4406,11 @@ async function discoverAvailableGeminiModel(apiKey) {
     return list.length > 0 ? list[0] : null;
 }
 
+function getApiBaseUrl() {
+    const raw = window.SPENDWISE_API_BASE || localStorage.getItem('spendwise_api_base') || '';
+    return String(raw).replace(/\/+$/, '');
+}
+
 async function callGeminiAPI(systemPrompt, userQuery, extraParts = []) {
     const parts = [
         { text: `${systemPrompt}\n\nUser Question:\n${userQuery}` },
@@ -4374,7 +4423,7 @@ async function callGeminiAPI(systemPrompt, userQuery, extraParts = []) {
     if (isLoggedIn) {
         try {
             const idToken = await auth.currentUser.getIdToken();
-            const proxyRes = await fetch('/api/gemini', {
+            const proxyRes = await fetch(`${getApiBaseUrl()}/api/gemini`, {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
@@ -7910,6 +7959,18 @@ document.addEventListener('DOMContentLoaded', () => {
             if (action === 'pay') openPayCardBillModal(id);
             else if (action === 'edit') openEditCreditCardModal(id);
             else if (action === 'delete') deleteCreditCard(id);
+            return;
+        }
+        const notifNavBtn = e.target.closest('[data-notif-nav]');
+        if (notifNavBtn) {
+            const view = notifNavBtn.getAttribute('data-notif-nav');
+            const sub = notifNavBtn.getAttribute('data-notif-sub');
+            const modalEl = document.getElementById('notificationsModal');
+            if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+                bootstrap.Modal.getInstance(modalEl)?.hide();
+            }
+            navigate(view);
+            if (sub && view === 'settings') switchSettingsTab(sub);
         }
     });
 
@@ -8167,6 +8228,7 @@ async function preloadUserCloudData(uid) {
                     setupUserDataListeners(user.uid);
                     await withTimeout(syncLocalDataToCloud(user.uid), 4500);
                     initSharedGeminiKeyListener();
+                    registerFcmPushToken();
 
                     updateUserUI();
                     if (['landing', 'auth'].includes(state.activeView)) {
@@ -8742,6 +8804,301 @@ async function unlockWithBiometrics(silent = false) {
     }
 }
 
+function collectAppNotifications() {
+    const items = [];
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+
+    // 1. Incoming Family Settlement Requests & Accepted/Declined Updates
+    if (state.family && state.family.id && state.user) {
+        const allReqs = Object.entries(state.family.settlementRequests || {})
+            .map(([id, r]) => ({ id, ...r }));
+
+        allReqs.filter(r => r.status === 'pending' && r.toUid === state.user.uid).forEach(req => {
+            const fromLabel = getMemberDisplayName(req.fromUid, state.family?.members?.[req.fromUid] || { name: req.fromName });
+            items.push({
+                key: `stl_${req.id}`,
+                icon: 'bi-arrow-left-right',
+                color: 'success',
+                title: 'Settlement Request',
+                body: `${fromLabel} sent ${sym}${(Number(req.amount) || 0).toLocaleString(loc, { maximumFractionDigits: 2 })} for your approval.`,
+                nav: 'family-splits',
+                btnText: 'Review'
+            });
+        });
+
+        const sevenDaysAgo = Date.now() - (7 * 24 * 60 * 60 * 1000);
+        allReqs.filter(r =>
+            (r.status === 'accepted' || r.status === 'declined') &&
+            (r.fromUid === state.user.uid || r.requestedByUid === state.user.uid) &&
+            new Date(r.acceptedAt || r.declinedAt || r.createdAt || 0).getTime() >= sevenDaysAgo
+        ).forEach(req => {
+            const toLabel = getMemberDisplayName(req.toUid, state.family?.members?.[req.toUid] || { name: req.toName });
+            const isAccepted = req.status === 'accepted';
+            items.push({
+                key: `stl_${req.status}_${req.id}`,
+                icon: isAccepted ? 'bi-check-circle-fill' : 'bi-x-circle-fill',
+                color: isAccepted ? 'success' : 'danger',
+                title: isAccepted ? 'Settlement Accepted' : 'Settlement Declined',
+                body: `${toLabel} ${req.status} your ${sym}${(Number(req.amount) || 0).toLocaleString(loc, { maximumFractionDigits: 2 })} settlement.`,
+                nav: 'family-splits',
+                btnText: 'View'
+            });
+        });
+
+        // Family Bill Split With You (added by another member in last 7 days)
+        const memberUids = Object.keys(state.family.members || {});
+        (state.family.expenses || []).forEach(exp => {
+            if (exp.isSettlement) return;
+            const d = parseLocalDate(exp.date || exp.createdAt);
+            if (isNaN(d.getTime()) || d.getTime() < sevenDaysAgo) return;
+            const payer = exp.paidByUid || exp.addedByUid;
+            if (!payer || payer === state.user.uid) return;
+            const splitList = Array.isArray(exp.splitWithUids) && exp.splitWithUids.length > 0
+                ? exp.splitWithUids
+                : memberUids;
+            if (!splitList.includes(state.user.uid)) return;
+
+            const each = (Number(exp.amount) || 0) / Math.max(1, splitList.length);
+            const payerLabel = getMemberDisplayName(payer, state.family?.members?.[payer] || { name: exp.paidByName || exp.addedByName });
+            items.push({
+                key: `famsplit_${exp.id}`,
+                icon: 'bi-people-fill',
+                color: 'primary',
+                title: 'New Family Split',
+                body: `${payerLabel} added ${sym}${(Number(exp.amount) || 0).toLocaleString(loc, { maximumFractionDigits: 0 })} (${exp.description || exp.category}) — your share ${sym}${each.toLocaleString(loc, { maximumFractionDigits: 0 })}.`,
+                nav: 'family-splits',
+                btnText: 'View'
+            });
+        });
+    }
+
+    // 2. Credit Card Due Date & High Utilization Alerts (>= 30%)
+    (state.creditCards || []).forEach(c => {
+        const due = Number(c.balance) || 0;
+        const limit = Number(c.limit) || 0;
+        const info = getDueDaysInfo(c.due_day);
+        if (due > 0 && info && info.isUrgent) {
+            items.push({
+                key: `cc_${c.id}_${new Date().toISOString().slice(0, 10)}`,
+                icon: 'bi-credit-card-2-front-fill',
+                color: info.daysUntil <= 1 ? 'danger' : 'warning',
+                title: `${c.name} ${info.label}`,
+                body: `Bill due: ${sym}${due.toLocaleString(loc, { maximumFractionDigits: 2 })} (Day ${info.dueDay}).`,
+                nav: 'cards',
+                btnText: 'View Card'
+            });
+        }
+        if (limit > 0 && due > 0) {
+            const utilPct = Math.round((due / limit) * 100);
+            if (utilPct >= 30) {
+                const tier = utilPct >= 70 ? 'high' : 'warn';
+                items.push({
+                    key: `ccutil_${c.id}_${tier}_${new Date().toISOString().slice(0, 7)}`,
+                    icon: 'bi-speedometer2',
+                    color: utilPct >= 70 ? 'danger' : 'warning',
+                    title: `${c.name} Utilization (${utilPct}%)`,
+                    body: `Used ${sym}${due.toLocaleString(loc)} of ${sym}${limit.toLocaleString(loc)} limit. Keep <30% for credit health.`,
+                    nav: 'cards',
+                    btnText: 'Manage'
+                });
+            }
+        }
+    });
+
+    // 3. Monthly Category Budget Alerts (>= 90%)
+    const now = new Date();
+    const sel = state.selectedMonth || { month: now.getMonth(), year: now.getFullYear() };
+    const catTotals = {};
+    getActiveExpenses().forEach(exp => {
+        const d = parseLocalDate(exp.date);
+        if (d.getMonth() === sel.month && d.getFullYear() === sel.year) {
+            catTotals[exp.category] = (catTotals[exp.category] || 0) + (Number(exp.amount) || 0);
+        }
+    });
+    const activeBudgets = getActiveBudgets();
+    Object.keys(activeBudgets).forEach(cat => {
+        const limit = Number(activeBudgets[cat]) || 0;
+        const spent = Number(catTotals[cat]) || 0;
+        if (limit > 0 && spent >= limit * 0.9) {
+            const pct = Math.round((spent / limit) * 100);
+            items.push({
+                key: `bud_${cat}_${sel.year}_${sel.month}_${pct >= 100 ? 'over' : 'near'}`,
+                icon: 'bi-exclamation-triangle-fill',
+                color: pct >= 100 ? 'danger' : 'warning',
+                title: `${cat} Budget (${pct}%)`,
+                body: `Spent ${sym}${spent.toLocaleString(loc)} of ${sym}${limit.toLocaleString(loc)} cap.`,
+                nav: 'settings',
+                sub: 'categories',
+                btnText: 'Adjust'
+            });
+        }
+    });
+
+    return items;
+}
+
+function sendOsNotificationOnce(key, title, body) {
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    try {
+        const seen = JSON.parse(localStorage.getItem('spendwise_notif_seen') || '{}');
+        if (seen[key]) return;
+        seen[key] = Date.now();
+        localStorage.setItem('spendwise_notif_seen', JSON.stringify(seen));
+
+        if ('serviceWorker' in navigator && navigator.serviceWorker.controller) {
+            navigator.serviceWorker.ready.then(reg => {
+                reg.showNotification(title, {
+                    body,
+                    icon: 'static/icons/icon-192x192.png',
+                    badge: 'static/icons/icon-96x96.png',
+                    tag: key
+                });
+            }).catch(() => {
+                new Notification(title, { body, icon: 'static/icons/icon-192x192.png' });
+            });
+        } else {
+            new Notification(title, { body, icon: 'static/icons/icon-192x192.png' });
+        }
+    } catch (e) {}
+}
+
+function refreshNotificationsBadge() {
+    const items = collectAppNotifications();
+    document.querySelectorAll('.notif-count-badge').forEach(badge => {
+        badge.textContent = items.length;
+        badge.classList.toggle('d-none', items.length === 0);
+    });
+    items.forEach(item => sendOsNotificationOnce(item.key, `SpendWise: ${item.title}`, item.body));
+}
+
+function updatePushNotifButtonUI() {
+    const btn = document.getElementById('btn-enable-push-notif');
+    if (!btn) return;
+    if (typeof Notification === 'undefined') {
+        btn.classList.add('d-none');
+        return;
+    }
+    if (Notification.permission === 'granted') {
+        btn.className = 'btn btn-sm btn-success rounded-pill py-0 px-2';
+        btn.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i>Alerts On';
+    } else if (Notification.permission === 'denied') {
+        btn.className = 'btn btn-sm btn-outline-secondary rounded-pill py-0 px-2';
+        btn.innerHTML = '<i class="bi bi-bell-slash me-1"></i>Blocked';
+    } else {
+        btn.className = 'btn btn-sm btn-outline-primary rounded-pill py-0 px-2';
+        btn.innerHTML = '<i class="bi bi-broadcast me-1"></i>Enable Alerts';
+    }
+}
+
+function openNotificationsModal() {
+    const modalEl = document.getElementById('notificationsModal');
+    const listEl = document.getElementById('notifications-list');
+    if (!modalEl || !listEl) return;
+
+    updatePushNotifButtonUI();
+    const items = collectAppNotifications();
+
+    if (items.length === 0) {
+        listEl.innerHTML = `
+            <div class="text-center text-muted py-4">
+                <i class="bi bi-bell-check fs-1 d-block mb-2 text-success opacity-75"></i>
+                <div class="fw-semibold">You're all caught up!</div>
+                <div class="small">Bill due alerts, budget warnings, and family settlement requests appear here.</div>
+            </div>
+        `;
+    } else {
+        listEl.innerHTML = items.map(item => `
+            <div class="d-flex justify-content-between align-items-center gap-2 p-2 px-3 rounded-3 border bg-body-tertiary mb-2">
+                <div class="d-flex align-items-start gap-2 min-w-0">
+                    <i class="bi ${item.icon} text-${item.color} mt-1 flex-shrink-0"></i>
+                    <div class="min-w-0">
+                        <div class="fw-bold small text-truncate">${escapeHtml(item.title)}</div>
+                        <div class="text-muted" style="font-size: 0.75rem;">${escapeHtml(item.body)}</div>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3 flex-shrink-0"
+                    data-notif-nav="${escapeHtml(item.nav)}" ${item.sub ? `data-notif-sub="${escapeHtml(item.sub)}"` : ''}>
+                    ${escapeHtml(item.btnText)}
+                </button>
+            </div>
+        `).join('');
+    }
+
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+}
+
+async function registerFcmPushToken() {
+    if (!isFirebaseReady || !db || !state.user || state.user.isGuest) return;
+    if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+    if (typeof firebase === 'undefined' || typeof firebase.messaging !== 'function') return;
+
+    try {
+        const reg = ('serviceWorker' in navigator) ? await navigator.serviceWorker.ready : null;
+        let vapidKey = window.SPENDWISE_VAPID_KEY || localStorage.getItem('spendwise_fcm_vapid_key') || '';
+        if (!vapidKey && navigator.onLine) {
+            const snap = await db.ref('app_config/fcm_vapid_key').once('value').catch(() => null);
+            vapidKey = snap?.val() || '';
+            if (vapidKey) localStorage.setItem('spendwise_fcm_vapid_key', vapidKey);
+        }
+        if (!vapidKey) return;
+
+        const messaging = firebase.messaging();
+        const token = await messaging.getToken({
+            vapidKey,
+            serviceWorkerRegistration: reg || undefined
+        });
+        if (token) {
+            const tokenKey = token.slice(-24).replace(/[^a-zA-Z0-9_-]/g, '');
+            await db.ref(`users/${state.user.uid}/fcmTokens/${tokenKey}`).set({
+                token,
+                updatedAt: new Date().toISOString()
+            });
+        }
+    } catch (err) {
+        console.warn("FCM token registration notice:", err);
+    }
+}
+
+async function sendBackgroundPush(targetUids, title, body, url = '/', tag = 'spendwise-push') {
+    if (!targetUids || targetUids.length === 0) return;
+    if (typeof auth === 'undefined' || !auth || !auth.currentUser || !navigator.onLine) return;
+    try {
+        const idToken = await auth.currentUser.getIdToken();
+        await fetch(`${getApiBaseUrl()}/api/notify`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${idToken}`
+            },
+            body: JSON.stringify({ targetUids, title, body, url, tag })
+        });
+    } catch (e) {}
+}
+
+async function requestBrowserNotifications() {
+    if (typeof Notification === 'undefined') {
+        showToast("Browser notifications are not supported on this device.", "info");
+        return;
+    }
+    if (Notification.permission === 'granted') {
+        await registerFcmPushToken();
+        showToast("Browser alerts are already enabled.", "success");
+        return;
+    }
+    const perm = await Notification.requestPermission();
+    updatePushNotifButtonUI();
+    if (perm === 'granted') {
+        await registerFcmPushToken();
+        showToast("Browser alerts enabled!", "success");
+        sendOsNotificationOnce('welcome_' + new Date().toISOString().slice(0, 10), 'SpendWise Alerts Enabled', 'You will receive alerts for card due dates, budgets, and family settlements.');
+    } else {
+        showToast("Notifications permission was not granted.", "warning");
+    }
+}
+
 // Expose inline HTML event handlers globally for ES module compatibility
 Object.assign(window, {
     adjustAmount, applyCustomDateRange, applyFilters, askAiQuestion,
@@ -8762,9 +9119,10 @@ Object.assign(window, {
     handleUpdateBudgets, handleUpdateGoal, handleUpdateProfile,
     handleVerifyPasswordAndClear, leaveFamilyGroup, lockAppNow, logoutUser,
     navigate, openAddCategoryModal, openAddCreditCardModal,
-    openAiPageWithQuestion, openClearExpensesModal, openReceiptCameraModal,
-    openSetPinModal, pressPinDigit, promptInstallApp, quickAddExpense,
-    renderReportsChart, requestCameraAccess, resetDashboardMonth, resetFilters,
+    openAiPageWithQuestion, openClearExpensesModal, openNotificationsModal,
+    openReceiptCameraModal, openSetPinModal, pressPinDigit, promptInstallApp,
+    quickAddExpense, renderReportsChart, requestBrowserNotifications,
+    requestCameraAccess, resetDashboardMonth, resetFilters,
     runAiSpendingAudit, searchFromTopBar, selectAllSplitMembers,
     selectCategoryEmoji, setDateRangeFilter, setLattePreset, setSimPrice,
     setWorkspaceMode, showAddSubscriptionModal, showAddWishlistModal,
