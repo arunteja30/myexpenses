@@ -59,6 +59,7 @@ const state = {
     wishlist: [],
     customCategories: [],
     creditCards: [],
+    incomes: [],
     expenses: [],
     activeView: "landing",
     authMode: "login",
@@ -160,6 +161,7 @@ const STORAGE_KEYS = {
     GEMINI_MODEL: 'myexpenses_gemini_model',
     CUSTOM_CATEGORIES: 'myexpenses_data_custom_categories',
     CREDIT_CARDS: 'myexpenses_data_credit_cards',
+    INCOMES: 'spendwise_data_incomes',
     VISITED: 'myexpenses_visited'
 };
 
@@ -232,6 +234,11 @@ function loadAllLocalData() {
         const storedCards = JSON.parse(localStorage.getItem(STORAGE_KEYS.CREDIT_CARDS));
         if (Array.isArray(storedCards)) {
             state.creditCards = storedCards;
+        }
+
+        const storedIncomes = JSON.parse(localStorage.getItem(STORAGE_KEYS.INCOMES));
+        if (Array.isArray(storedIncomes)) {
+            state.incomes = storedIncomes;
         }
     } catch (e) {
         console.warn("Failed loading from localStorage:", e);
@@ -341,6 +348,91 @@ async function deleteExpenseRecord(id) {
     }
 }
 
+function getMonthlyLoggedIncome(month, year) {
+    return (state.incomes || []).reduce((sum, inc) => {
+        const d = new Date(inc.date);
+        if (!isNaN(d.getTime()) && d.getMonth() === month && d.getFullYear() === year) {
+            return sum + (Number(inc.amount) || 0);
+        }
+        return sum;
+    }, 0);
+}
+
+function getTotalMonthlyIncome(month, year) {
+    return (Number(state.profile?.monthly_income) || 0) + getMonthlyLoggedIncome(month, year);
+}
+
+async function saveIncomeRecord(incomeData, editId = null) {
+    if (!state.user) {
+        state.user = getOrCreateGuestUser();
+    }
+
+    const id = editId || ('inc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6));
+    const fullIncome = {
+        ...incomeData,
+        id: id,
+        amount: Number(incomeData.amount) || 0,
+        updatedAt: new Date().toISOString()
+    };
+    if (!editId) {
+        fullIncome.createdAt = fullIncome.createdAt || new Date().toISOString();
+    }
+
+    if (!Array.isArray(state.incomes)) state.incomes = [];
+    if (editId) {
+        const idx = state.incomes.findIndex(i => i.id === editId);
+        if (idx !== -1) {
+            state.incomes[idx] = fullIncome;
+        } else {
+            state.incomes.unshift(fullIncome);
+        }
+    } else {
+        state.incomes.unshift(fullIncome);
+    }
+
+    state.incomes.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+    persistLocalData(STORAGE_KEYS.INCOMES, state.incomes);
+
+    if (state.activeView === 'dashboard') renderDashboard();
+    if (state.activeView === 'expenses') renderExpensesTable();
+    if (state.activeView === 'reports') renderReportsChart();
+
+    showToast(editId ? "Income updated successfully!" : "Income logged successfully!", "success");
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}/incomes/${id}`).set(fullIncome);
+        } catch (err) {
+            console.warn("Cloud sync failed for income:", err);
+        }
+    }
+
+    return id;
+}
+
+async function deleteIncomeRecord(id) {
+    if (!Array.isArray(state.incomes)) return;
+    const idx = state.incomes.findIndex(i => i.id === id);
+    if (idx !== -1) {
+        state.incomes.splice(idx, 1);
+        persistLocalData(STORAGE_KEYS.INCOMES, state.incomes);
+
+        if (state.activeView === 'dashboard') renderDashboard();
+        if (state.activeView === 'expenses') renderExpensesTable();
+        if (state.activeView === 'reports') renderReportsChart();
+    }
+
+    showToast("Income entry deleted.", "info");
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`users/${state.user.uid}/incomes/${id}`).remove();
+        } catch (err) {
+            console.warn("Cloud income delete failed:", err);
+        }
+    }
+}
+
 async function syncLocalDataToCloud(uid) {
     if (!isFirebaseReady || !db || !uid) return;
 
@@ -376,6 +468,15 @@ async function syncLocalDataToCloud(uid) {
         // Sync credit cards
         if (state.creditCards && state.creditCards.length > 0) {
             await db.ref(`users/${uid}/creditCards`).set(state.creditCards);
+        }
+
+        // Sync incomes
+        if (state.incomes && state.incomes.length > 0) {
+            for (const inc of state.incomes) {
+                if (inc.id) {
+                    await db.ref(`users/${uid}/incomes/${inc.id}`).set(inc);
+                }
+            }
         }
 
         // Sync net worth
@@ -565,6 +666,7 @@ function navigate(viewName, params = {}) {
         'dashboard': 'Dashboard',
         'expenses': 'Expenses',
         'reports': 'Analytics',
+        'cards': 'Credit Cards',
         'ai': 'AI Advisor',
         'add-expense': params.editMode ? 'Edit Expense' : 'Add Expense',
         'settings': 'Settings'
@@ -612,6 +714,8 @@ function navigate(viewName, params = {}) {
     } else if (viewName === 'reports') {
         renderReportsChart();
         updateNetWorthDisplay();
+    } else if (viewName === 'cards') {
+        renderCardsView();
     } else if (viewName === 'ai') {
         const ctx = buildFinancialContextPayload();
         renderAiStatusBanner();
@@ -1319,6 +1423,19 @@ function setupUserDataListeners(uid) {
         }
     });
 
+    db.ref(`users/${uid}/incomes`).on('value', snapshot => {
+        const val = snapshot.val();
+        const list = [];
+        if (val) {
+            Object.keys(val).forEach(id => list.push({ id, ...val[id] }));
+        }
+        list.sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+        state.incomes = list;
+        persistLocalData(STORAGE_KEYS.INCOMES, state.incomes);
+        if (state.activeView === 'dashboard') renderDashboard();
+        if (state.activeView === 'expenses') renderExpensesTable();
+    });
+
     db.ref(`users/${uid}/budgets`).on('value', snapshot => {
         const val = snapshot.val();
         if (val) {
@@ -1594,7 +1711,7 @@ function renderDashboard() {
         }
     });
 
-    const income = Number(state.profile.monthly_income) || 0;
+    const income = getTotalMonthlyIncome(currentMonth, currentYear);
     const savings = income - monthlyExpenses;
     const savingsRate = income > 0 ? (savings / income) * 100 : 0;
 
@@ -2490,6 +2607,46 @@ function renderCreditCardsDropdown() {
     }
 }
 
+function getDueDaysInfo(dueDay) {
+    const dayNum = parseInt(dueDay, 10);
+    if (!dayNum || dayNum < 1 || dayNum > 31) return null;
+
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+    let targetDate = new Date(now.getFullYear(), now.getMonth(), Math.min(dayNum, daysInThisMonth));
+
+    if (targetDate < today) {
+        const nextMonth = now.getMonth() + 1;
+        const nextYear = now.getFullYear() + (nextMonth > 11 ? 1 : 0);
+        const normMonth = nextMonth % 12;
+        const daysInNextMonth = new Date(nextYear, normMonth + 1, 0).getDate();
+        targetDate = new Date(nextYear, normMonth, Math.min(dayNum, daysInNextMonth));
+    }
+
+    const daysUntil = Math.round((targetDate - today) / (1000 * 60 * 60 * 24));
+    let label = `Due in ${daysUntil}d`;
+    let badgeClass = 'bg-secondary-subtle text-secondary';
+    if (daysUntil === 0) {
+        label = 'Due Today!';
+        badgeClass = 'bg-danger text-white';
+    } else if (daysUntil === 1) {
+        label = 'Due Tomorrow';
+        badgeClass = 'bg-danger text-white';
+    } else if (daysUntil <= 5) {
+        label = `Due in ${daysUntil} days`;
+        badgeClass = 'bg-warning text-dark';
+    }
+
+    return {
+        daysUntil,
+        dueDay: dayNum,
+        label,
+        badgeClass,
+        isUrgent: daysUntil <= 5
+    };
+}
+
 function renderCreditCardsSummary() {
     const container = document.getElementById('dash-credit-cards-list');
     const totalEl = document.getElementById('dash-cc-total-due');
@@ -2502,6 +2659,7 @@ function renderCreditCardsSummary() {
         : (Number(state.netWorth?.cards) || 0);
 
     if (totalEl) totalEl.textContent = `${sym}${totalDue.toLocaleString(loc, { maximumFractionDigits: 2 })}`;
+    if (state.activeView === 'cards') renderCardsView();
     if (!container) return;
 
     if (cards.length === 0) {
@@ -2515,13 +2673,22 @@ function renderCreditCardsSummary() {
 
     container.innerHTML = cards.map(c => {
         const due = Number(c.balance) || 0;
+        const limit = Number(c.limit) || 0;
+        const utilPct = limit > 0 ? Math.min(999, Math.round((due / limit) * 100)) : null;
+        const dueInfo = getDueDaysInfo(c.due_day);
+        const utilColor = utilPct === null ? '' : (utilPct >= 70 ? 'text-danger' : (utilPct >= 30 ? 'text-warning' : 'text-success'));
+
         return `
             <div class="col-12 col-md-6">
                 <div class="p-2 px-3 border rounded-3 bg-body-tertiary d-flex justify-content-between align-items-center gap-2">
                     <div class="min-w-0">
-                        <div class="fw-bold small text-truncate">💳 ${escapeHtml(c.name)}</div>
+                        <div class="fw-bold small text-truncate d-flex align-items-center gap-1 flex-wrap">
+                            <span>💳 ${escapeHtml(c.name)}</span>
+                            ${dueInfo && due > 0 ? `<span class="badge ${dueInfo.badgeClass}" style="font-size: 0.62rem;">${dueInfo.label}</span>` : ''}
+                        </div>
                         <div class="text-muted" style="font-size: 0.72rem;">
                             Bill Due: <strong class="${due > 0 ? 'text-danger' : 'text-success'}">${sym}${due.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong>
+                            ${utilPct !== null ? `<span class="ms-1 ${utilColor} fw-semibold">(${utilPct}% util)</span>` : ''}
                         </div>
                     </div>
                     <div class="d-flex align-items-center gap-1 flex-shrink-0">
@@ -2539,13 +2706,191 @@ function renderCreditCardsSummary() {
     }).join('');
 }
 
+function renderCardsView() {
+    const cards = state.creditCards || [];
+    const sym = getCurrencySymbol();
+    const loc = getCurrencyLocale();
+
+    const totalDue = cards.reduce((sum, c) => sum + (Number(c.balance) || 0), 0);
+    const totalLimit = cards.reduce((sum, c) => sum + (Number(c.limit) || 0), 0);
+    const availCredit = Math.max(0, totalLimit - totalDue);
+    const utilPct = totalLimit > 0 ? Math.min(999, (totalDue / totalLimit) * 100) : 0;
+
+    const heroDue = document.getElementById('cards-hero-due');
+    const heroLimit = document.getElementById('cards-hero-limit');
+    const heroAvail = document.getElementById('cards-hero-avail');
+    const heroUtilBadge = document.getElementById('cards-hero-util-badge');
+    const heroUtilBar = document.getElementById('cards-hero-util-bar');
+    const alertsBox = document.getElementById('cards-due-alerts');
+    const listBox = document.getElementById('cards-page-list');
+
+    if (heroDue) heroDue.textContent = `${sym}${totalDue.toLocaleString(loc, { maximumFractionDigits: 2 })}`;
+    if (heroLimit) heroLimit.textContent = totalLimit > 0 ? `${sym}${totalLimit.toLocaleString(loc, { maximumFractionDigits: 0 })}` : 'Not set';
+    if (heroAvail) heroAvail.textContent = totalLimit > 0 ? `${sym}${availCredit.toLocaleString(loc, { maximumFractionDigits: 0 })}` : '—';
+
+    if (heroUtilBadge) {
+        if (totalLimit <= 0) {
+            heroUtilBadge.className = 'badge bg-secondary-subtle text-secondary rounded-pill px-3 py-2';
+            heroUtilBadge.textContent = 'Set card limits for Utilization %';
+        } else {
+            const rounded = utilPct.toFixed(1);
+            heroUtilBadge.className = `badge rounded-pill px-3 py-2 ${utilPct >= 70 ? 'bg-danger text-white' : (utilPct >= 30 ? 'bg-warning text-dark' : 'bg-success text-white')}`;
+            heroUtilBadge.textContent = `${rounded}% Utilization`;
+        }
+    }
+    if (heroUtilBar) {
+        const barPct = totalLimit > 0 ? Math.min(100, utilPct) : 0;
+        heroUtilBar.style.width = `${barPct}%`;
+        heroUtilBar.className = `progress-bar ${utilPct >= 70 ? 'bg-danger' : (utilPct >= 30 ? 'bg-warning' : 'bg-success')}`;
+    }
+
+    if (alertsBox) {
+        const urgentCards = cards
+            .map(c => ({ card: c, dueInfo: getDueDaysInfo(c.due_day), balance: Number(c.balance) || 0 }))
+            .filter(item => item.dueInfo && item.dueInfo.isUrgent && item.balance > 0)
+            .sort((a, b) => a.dueInfo.daysUntil - b.dueInfo.daysUntil);
+
+        if (urgentCards.length > 0) {
+            alertsBox.innerHTML = urgentCards.map(({ card, dueInfo, balance }) => `
+                <div class="alert alert-${dueInfo.daysUntil <= 1 ? 'danger' : 'warning'} d-flex justify-content-between align-items-center gap-2 py-2 px-3 rounded-4 shadow-sm mb-2">
+                    <div class="small">
+                        <i class="bi bi-bell-fill me-1"></i>
+                        <strong>${escapeHtml(card.name)}</strong> bill of <strong>${sym}${balance.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong> is <strong>${dueInfo.label}</strong> (${dueInfo.dueDay}th of month).
+                    </div>
+                    <button type="button" class="btn btn-sm btn-dark rounded-pill px-3 flex-shrink-0" onclick="openPayCardBillModal('${escapeHtml(card.id)}')">
+                        Pay Now
+                    </button>
+                </div>
+            `).join('');
+        } else {
+            alertsBox.innerHTML = '';
+        }
+    }
+
+    if (!listBox) return;
+
+    if (cards.length === 0) {
+        listBox.innerHTML = `
+            <div class="col-12">
+                <div class="bento-card p-4 text-center text-muted">
+                    <i class="bi bi-credit-card-2-front fs-1 d-block mb-2 text-primary opacity-75"></i>
+                    <div class="fw-bold mb-1">No Credit Cards Tracked Yet</div>
+                    <p class="small mb-3">Add your credit cards with their credit limit and monthly due date to track utilization (&lt;30% is ideal for credit score) and never miss a payment.</p>
+                    <button type="button" class="btn btn-primary btn-sm rounded-pill px-4" onclick="openAddCreditCardModal()">
+                        <i class="bi bi-plus-lg me-1"></i>Add Your First Card
+                    </button>
+                </div>
+            </div>
+        `;
+        return;
+    }
+
+    listBox.innerHTML = cards.map(c => {
+        const due = Number(c.balance) || 0;
+        const limit = Number(c.limit) || 0;
+        const avail = Math.max(0, limit - due);
+        const cardUtil = limit > 0 ? Math.min(999, (due / limit) * 100) : 0;
+        const barWidth = limit > 0 ? Math.min(100, cardUtil) : 0;
+        const barColor = cardUtil >= 70 ? 'bg-danger' : (cardUtil >= 30 ? 'bg-warning' : 'bg-success');
+        const textUtilColor = cardUtil >= 70 ? 'text-danger' : (cardUtil >= 30 ? 'text-warning' : 'text-success');
+        const dueInfo = getDueDaysInfo(c.due_day);
+
+        return `
+            <div class="col-12 col-md-6">
+                <div class="bento-card p-3 p-md-4 h-100 d-flex flex-column justify-content-between">
+                    <div>
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div class="min-w-0">
+                                <h6 class="fw-bold mb-0 text-truncate">💳 ${escapeHtml(c.name)}</h6>
+                                <div class="d-flex align-items-center flex-wrap gap-1 mt-1">
+                                    ${dueInfo ? `<span class="badge ${dueInfo.badgeClass}" style="font-size: 0.68rem;">${dueInfo.label} (Day ${dueInfo.dueDay})</span>` : `<span class="badge bg-light text-muted border" style="font-size: 0.68rem;">No due date set</span>`}
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                <button type="button" class="btn btn-sm btn-outline-secondary rounded-circle p-1 px-2" onclick="openEditCreditCardModal('${escapeHtml(c.id)}')" title="Edit card">
+                                    <i class="bi bi-pencil" style="font-size: 0.75rem;"></i>
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-danger rounded-circle p-1 px-2" onclick="deleteCreditCard('${escapeHtml(c.id)}')" title="Remove card">
+                                    <i class="bi bi-trash" style="font-size: 0.75rem;"></i>
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="d-flex justify-content-between align-items-baseline mt-3 mb-1">
+                            <span class="small text-muted">Current Bill Due</span>
+                            <span class="fw-bold fs-5 cc-due-amt ${due > 0 ? 'text-danger' : 'text-success'}">${sym}${due.toLocaleString(loc, { maximumFractionDigits: 2 })}</span>
+                        </div>
+
+                        ${limit > 0 ? `
+                            <div class="progress rounded-pill my-2" style="height: 8px;">
+                                <div class="progress-bar ${barColor}" role="progressbar" style="width: ${barWidth}%;"></div>
+                            </div>
+                            <div class="d-flex justify-content-between small text-muted" style="font-size: 0.75rem;">
+                                <span>Util: <strong class="${textUtilColor}">${cardUtil.toFixed(1)}%</strong></span>
+                                <span>Avail: <strong class="cc-util-amt">${sym}${avail.toLocaleString(loc, { maximumFractionDigits: 0 })}</strong> / ${sym}${limit.toLocaleString(loc, { maximumFractionDigits: 0 })}</span>
+                            </div>
+                        ` : `
+                            <div class="small text-muted mt-2" style="font-size: 0.75rem;">
+                                <i class="bi bi-info-circle me-1"></i>Edit card to set Credit Limit &amp; Due Day for Utilization tracking.
+                            </div>
+                        `}
+                    </div>
+
+                    <div class="mt-3 pt-2 border-top d-grid">
+                        <button type="button" class="btn btn-sm btn-success rounded-pill fw-semibold"
+                            onclick="openPayCardBillModal('${escapeHtml(c.id)}')" ${due <= 0 ? 'disabled' : ''}>
+                            <i class="bi bi-check2-circle me-1"></i>Pay Card Bill
+                        </button>
+                    </div>
+                </div>
+            </div>
+        `;
+    }).join('');
+
+    if (isPrivacyModeEnabled()) applyPrivacyMasking();
+}
+
 function openAddCreditCardModal() {
     const modalEl = document.getElementById('addCreditCardModal');
     if (!modalEl) return;
+    const editIdEl = document.getElementById('cc-edit-id');
     const nameInput = document.getElementById('cc-card-name');
     const balInput = document.getElementById('cc-card-balance');
+    const limitInput = document.getElementById('cc-card-limit');
+    const dueInput = document.getElementById('cc-card-due-day');
+    const titleEl = modalEl.querySelector('.modal-title');
+    if (editIdEl) editIdEl.value = '';
     if (nameInput) nameInput.value = '';
     if (balInput) balInput.value = '';
+    if (limitInput) limitInput.value = '';
+    if (dueInput) dueInput.value = '';
+    if (titleEl) titleEl.innerHTML = '<i class="bi bi-credit-card-fill text-primary me-2"></i>Add Credit Card';
+
+    if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        setTimeout(() => { if (nameInput) nameInput.focus(); }, 250);
+    }
+}
+
+function openEditCreditCardModal(id) {
+    const card = (state.creditCards || []).find(c => c.id === id);
+    if (!card) return;
+    const modalEl = document.getElementById('addCreditCardModal');
+    if (!modalEl) return;
+
+    const editIdEl = document.getElementById('cc-edit-id');
+    const nameInput = document.getElementById('cc-card-name');
+    const balInput = document.getElementById('cc-card-balance');
+    const limitInput = document.getElementById('cc-card-limit');
+    const dueInput = document.getElementById('cc-card-due-day');
+    const titleEl = modalEl.querySelector('.modal-title');
+
+    if (editIdEl) editIdEl.value = card.id;
+    if (nameInput) nameInput.value = card.name || '';
+    if (balInput) balInput.value = Number(card.balance) || 0;
+    if (limitInput) limitInput.value = card.limit ? Number(card.limit) : '';
+    if (dueInput) dueInput.value = card.due_day ? Number(card.due_day) : '';
+    if (titleEl) titleEl.innerHTML = '<i class="bi bi-pencil-square text-primary me-2"></i>Edit Credit Card';
 
     if (typeof bootstrap !== 'undefined' && bootstrap.Modal) {
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
@@ -2555,19 +2900,42 @@ function openAddCreditCardModal() {
 
 async function handleSaveCreditCard(e) {
     e.preventDefault();
+    const editId = document.getElementById('cc-edit-id')?.value || '';
     const nameEl = document.getElementById('cc-card-name');
     const balEl = document.getElementById('cc-card-balance');
+    const limitEl = document.getElementById('cc-card-limit');
+    const dueEl = document.getElementById('cc-card-due-day');
+
     const name = nameEl ? nameEl.value.trim() : '';
     const balance = Math.max(0, parseFloat(balEl ? balEl.value : '0') || 0);
+    const limit = Math.max(0, parseFloat(limitEl ? limitEl.value : '0') || 0);
+    const rawDue = parseInt(dueEl ? dueEl.value : '', 10);
+    const due_day = (!isNaN(rawDue) && rawDue >= 1 && rawDue <= 31) ? rawDue : null;
     if (!name) return;
 
-    const newCard = {
-        id: 'cc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
-        name,
-        balance
-    };
     if (!Array.isArray(state.creditCards)) state.creditCards = [];
-    state.creditCards.push(newCard);
+    let savedId = editId;
+
+    if (editId) {
+        const existing = state.creditCards.find(c => c.id === editId);
+        if (existing) {
+            existing.name = name;
+            existing.balance = balance;
+            existing.limit = limit;
+            existing.due_day = due_day;
+        }
+    } else {
+        const newCard = {
+            id: 'cc_' + Date.now() + '_' + Math.random().toString(36).substr(2, 4),
+            name,
+            balance,
+            limit,
+            due_day
+        };
+        savedId = newCard.id;
+        state.creditCards.push(newCard);
+    }
+
     persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
 
     if (!state.netWorth) state.netWorth = {};
@@ -2578,9 +2946,8 @@ async function handleSaveCreditCard(e) {
     renderCreditCardsSummary();
     updateNetWorthDisplay();
 
-    // Auto-select the newly created card in Add Expense
     const cardSel = document.getElementById('expense-card-id');
-    if (cardSel) cardSel.value = newCard.id;
+    if (cardSel && !editId) cardSel.value = savedId;
 
     const modalEl = document.getElementById('addCreditCardModal');
     if (modalEl && typeof bootstrap !== 'undefined' && bootstrap.Modal) {
@@ -2588,7 +2955,7 @@ async function handleSaveCreditCard(e) {
         if (modal) modal.hide();
     }
 
-    showToast(`Added card: ${name}`, "success");
+    showToast(editId ? `Updated card: ${name}` : `Added card: ${name}`, "success");
 
     if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
         try {
@@ -3187,7 +3554,7 @@ function initGeminiSettingsUI() {
 
 function renderAiStatusBanner() {
     const hasAi = hasLiveAiAccess();
-    const activeModel = discoveredGeminiModel || localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || 'gemini-3.5-flash-lite';
+    const activeModel = discoveredGeminiModel || localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || 'gemini-2.5-flash-lite';
     const diagBadge = document.getElementById('ai-diag-engine-badge');
     const chatBadge = document.getElementById('ai-chat-engine-badge');
 
@@ -3273,7 +3640,7 @@ function buildFinancialContextPayload() {
         .sort((a, b) => (b.unwantedTotal - a.unwantedTotal) || (b.total - a.total))
         .slice(0, 5);
 
-    const income = Number(state.profile.monthly_income) || 0;
+    const income = getTotalMonthlyIncome(currentMonth, currentYear);
     const savings = income - monthlyExpenses;
     const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
     const nw = state.netWorth || {};
@@ -3309,7 +3676,7 @@ function buildFinancialContextPayload() {
     };
 }
 
-const DISCONTINUED_GEMINI_MODELS = ['gemini-2.0', 'gemini-2.5-flash', 'gemini-2.5-pro'];
+const DISCONTINUED_GEMINI_MODELS = ['gemini-1.0', 'gemini-1.5'];
 
 let rawStoredModel = null;
 try {
@@ -3376,6 +3743,7 @@ async function callGeminiAPI(systemPrompt, userQuery, extraParts = []) {
 
     // 1. Secure Serverless Proxy for Signed-In Users (/api/gemini using server Environment Variables)
     const isLoggedIn = Boolean(typeof auth !== 'undefined' && auth && auth.currentUser && state.user && !state.user.isGuest);
+    let proxyFailureMessage = '';
     if (isLoggedIn) {
         try {
             const idToken = await auth.currentUser.getIdToken();
@@ -3398,20 +3766,29 @@ async function callGeminiAPI(systemPrompt, userQuery, extraParts = []) {
                     }
                     return data.text;
                 }
-            } else if (proxyRes.status === 401 || proxyRes.status === 403) {
+            } else {
                 const errJson = await proxyRes.json().catch(() => ({}));
-                throw new Error(errJson.error?.message || 'Sign in or Pro plan required for Live AI.');
+                if (proxyRes.status === 401 || proxyRes.status === 403) {
+                    throw new Error(errJson.error?.message || 'Sign in or Pro plan required for Live AI.');
+                }
+                if (proxyRes.status === 404 || proxyRes.status === 405) {
+                    proxyFailureMessage = 'Live AI endpoint (/api/gemini) not available on this host.';
+                } else {
+                    proxyFailureMessage = errJson.error?.message || `Live AI proxy error (${proxyRes.status}).`;
+                }
             }
         } catch (proxyErr) {
-            // If explicitly rejected for auth/pro plan, bubble up; otherwise fall back if local static server has no /api/gemini
             const msg = (proxyErr.message || '').toLowerCase();
             if (msg.includes('pro plan') || msg.includes('sign in')) throw proxyErr;
+            if (!proxyFailureMessage) proxyFailureMessage = proxyErr.message || 'Live AI proxy unreachable.';
         }
     }
 
     // 2. Direct Client Call (Guest user's own key, or local dev fallback if Firebase shared key exists)
     const apiKey = getGeminiApiKey();
-    if (!apiKey) throw new Error("No Gemini API key configured.");
+    if (!apiKey) {
+        throw new Error(proxyFailureMessage || "No Gemini API key configured.");
+    }
 
     const defaultFastModels = [
         'gemini-3.5-flash-lite',
@@ -4401,8 +4778,12 @@ function updateAiHeroMetrics(ctx) {
 
     const barBudget = document.getElementById('ai-bar-budget');
     const scoreBudget = document.getElementById('ai-radar-score-budget');
+    const budgetTextEl = document.getElementById('ai-radar-budget-text');
     if (barBudget) barBudget.style.width = `${(budgetScore / 25) * 100}%`;
     if (scoreBudget) scoreBudget.textContent = `${budgetScore}/25`;
+    if (budgetTextEl) {
+        budgetTextEl.textContent = budgetScore >= 20 ? 'Controlled' : (budgetScore >= 12 ? 'Tight' : 'Over Budget');
+    }
 
     const barRunway = document.getElementById('ai-bar-runway');
     const scoreRunway = document.getElementById('ai-radar-score-runway');
@@ -4928,9 +5309,23 @@ function renderExpensesTable() {
     const currentMonth = now.getMonth();
     const currentYear = now.getFullYear();
 
-    const filtered = state.expenses.filter(exp => {
+    const allEntries = [
+        ...(state.expenses || []).map(e => ({ ...e, _txKind: 'expense' })),
+        ...(state.incomes || []).map(i => ({
+            ...i,
+            _txKind: 'income',
+            category: i.source || 'Income',
+            expense_type: 'income'
+        }))
+    ].sort((a, b) => new Date(b.date || b.createdAt) - new Date(a.date || a.createdAt));
+
+    const filtered = allEntries.filter(exp => {
         if (category && exp.category !== category) return false;
-        if (type && exp.expense_type !== type) return false;
+        if (type === 'income') {
+            if (exp._txKind !== 'income') return false;
+        } else if (type) {
+            if (exp._txKind === 'income' || exp.expense_type !== type) return false;
+        }
         if (search) {
             const desc = (exp.description || '').toLowerCase();
             const cat = (exp.category || '').toLowerCase();
@@ -4960,22 +5355,65 @@ function renderExpensesTable() {
         return true;
     });
 
-    currentFilteredExpenses = filtered;
+    currentFilteredExpenses = filtered.filter(item => item._txKind !== 'income');
 
-    const totalAmount = filtered.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    const totalExpenseAmount = filtered
+        .filter(item => item._txKind !== 'income')
+        .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+    const totalIncomeAmount = filtered
+        .filter(item => item._txKind === 'income')
+        .reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+
     const sym = getCurrencySymbol();
     const loc = getCurrencyLocale();
     document.getElementById('filter-count').textContent = filtered.length;
-    document.getElementById('filter-total').textContent = `${sym}${totalAmount.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
+    document.getElementById('filter-total').textContent = type === 'income'
+        ? `+${sym}${totalIncomeAmount.toLocaleString(loc, { minimumFractionDigits: 2 })}`
+        : `${sym}${totalExpenseAmount.toLocaleString(loc, { minimumFractionDigits: 2 })}`;
 
     if (filtered.length === 0) {
-        if (listContainer) listContainer.innerHTML = `<div class="text-center text-muted py-4 small">No matching expenses found.</div>`;
+        if (listContainer) listContainer.innerHTML = `<div class="text-center text-muted py-4 small">No matching transactions found.</div>`;
         updateBulkSelectionUI();
         return;
     }
 
     if (listContainer) {
         listContainer.innerHTML = filtered.map(exp => {
+            if (exp._txKind === 'income') {
+                return `
+                    <div class="tx-item d-flex align-items-center justify-content-between p-2 p-md-3 border-bottom bg-success-subtle bg-opacity-10" data-inc-id="${exp.id}">
+                        <div class="d-flex align-items-center min-w-0 flex-grow-1 me-2">
+                            <div class="cat-avatar bg-success-subtle text-success me-2 me-md-3 flex-shrink-0" style="font-size: 1.15rem;">
+                                <i class="bi bi-arrow-down-left-circle-fill"></i>
+                            </div>
+                            <div class="min-w-0 flex-grow-1">
+                                <div class="fw-bold text-truncate small">${escapeHtml(exp.description || exp.category || 'Income')}</div>
+                                <div class="text-muted d-flex align-items-center flex-wrap gap-1 mt-1" style="font-size: 0.72rem;">
+                                    <span>${formatDateDisplay(exp.date)}</span>
+                                    <span>•</span>
+                                    <span class="badge bg-success" style="font-size: 0.63rem;">Income</span>
+                                    <span>•</span>
+                                    <span>${escapeHtml(exp.category || 'Salary')}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-end flex-shrink-0">
+                            <div class="tx-amount fw-bold small text-success">
+                                +${sym}${Number(exp.amount).toLocaleString(loc, { minimumFractionDigits: 2 })}
+                            </div>
+                            <div class="d-flex justify-content-end gap-2 mt-1">
+                                <button class="btn btn-sm btn-link text-primary p-0" onclick="editIncome('${exp.id}')">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                <button class="btn btn-sm btn-link text-danger p-0" onclick="deleteIncome('${exp.id}')">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }
+
             const meta = getCategoryMeta(exp.category);
             const isChecked = selectedExpenseIds.has(exp.id) ? 'checked' : '';
             return `
@@ -5026,6 +5464,47 @@ function renderExpensesTable() {
 // ==========================================
 // Expense Entry & Editing
 // ==========================================
+function toggleTxEntryMode() {
+    const isIncome = Boolean(document.getElementById('tx-mode-income')?.checked);
+    const editId = document.getElementById('expense-edit-id')?.value || '';
+
+    const scannerBox = document.getElementById('expense-scanner-box');
+    const expCatGroup = document.getElementById('expense-category-group');
+    const incSourceGroup = document.getElementById('income-source-group');
+    const expOnlyOpts = document.getElementById('expense-only-options');
+    const catSelect = document.getElementById('expense-category');
+    const titleEl = document.getElementById('expense-form-title');
+    const submitBtn = document.getElementById('expense-submit-btn');
+    const descInput = document.getElementById('expense-desc');
+
+    if (scannerBox) scannerBox.classList.toggle('d-none', isIncome);
+    if (expCatGroup) expCatGroup.classList.toggle('d-none', isIncome);
+    if (incSourceGroup) incSourceGroup.classList.toggle('d-none', !isIncome);
+    if (expOnlyOpts) expOnlyOpts.classList.toggle('d-none', isIncome);
+    if (catSelect) catSelect.required = !isIncome;
+
+    if (titleEl) {
+        if (isIncome) {
+            titleEl.innerHTML = editId
+                ? '<i class="bi bi-pencil-square text-success me-2"></i>Edit Income'
+                : '<i class="bi bi-arrow-down-left-circle text-success me-2"></i>Log Income';
+        } else {
+            titleEl.innerHTML = editId
+                ? '<i class="bi bi-pencil-square text-primary me-2"></i>Edit Expense'
+                : '<i class="bi bi-plus-circle text-primary me-2"></i>Add Expense';
+        }
+    }
+    if (submitBtn) {
+        submitBtn.className = `btn btn-${isIncome ? 'success' : 'primary'} btn-lg fw-semibold`;
+        submitBtn.textContent = isIncome
+            ? (editId ? 'Update Income' : 'Save Income')
+            : (editId ? 'Update Expense' : 'Save Expense');
+    }
+    if (descInput) {
+        descInput.placeholder = isIncome ? 'e.g. Monthly salary, Freelance project' : 'e.g. Grocery run at DMart';
+    }
+}
+
 function resetExpenseForm() {
     document.getElementById('expense-edit-id').value = '';
     document.getElementById('expense-amount').value = '';
@@ -5035,12 +5514,15 @@ function resetExpenseForm() {
     const hintEl = document.getElementById('auto-cat-hint');
     if (hintEl) hintEl.textContent = '';
     document.getElementById('expense-date').value = new Date().toISOString().split('T')[0];
-    document.getElementById('expense-form-title').innerHTML = '<i class="bi bi-plus-circle text-primary me-2"></i>Add Expense';
-    document.getElementById('expense-submit-btn').textContent = 'Save Expense';
     const paySavings = document.getElementById('pay-savings');
     if (paySavings) paySavings.checked = true;
+    const txModeExpense = document.getElementById('tx-mode-expense');
+    if (txModeExpense) txModeExpense.checked = true;
+    const incSource = document.getElementById('income-source');
+    if (incSource) incSource.value = 'Salary';
     renderCreditCardsDropdown();
     toggleExpenseCardSelector();
+    toggleTxEntryMode();
 }
 
 const AUTO_CATEGORY_RULES = [
@@ -5251,14 +5733,21 @@ async function handleSaveExpense(e) {
         state.user = getOrCreateGuestUser();
     }
 
+    const isIncome = Boolean(document.getElementById('tx-mode-income')?.checked);
     const editId = document.getElementById('expense-edit-id').value;
     const amount = parseFloat(document.getElementById('expense-amount').value);
-    const category = document.getElementById('expense-category').value;
 
     if (!amount || amount <= 0) {
-        showToast("Please enter a valid expense amount.", "warning");
+        showToast(isIncome ? "Please enter a valid income amount." : "Please enter a valid expense amount.", "warning");
         return;
     }
+
+    if (isIncome) {
+        await executeIncomeFormSave();
+        return;
+    }
+
+    const category = document.getElementById('expense-category').value;
     if (!category) {
         showToast("Please select a category.", "warning");
         return;
@@ -5270,6 +5759,24 @@ async function handleSaveExpense(e) {
     }
 
     await executeExpenseFormSave();
+}
+
+async function executeIncomeFormSave() {
+    const editId = document.getElementById('expense-edit-id').value;
+    const amount = parseFloat(document.getElementById('expense-amount').value);
+    const source = document.getElementById('income-source')?.value || 'Salary';
+    const date = document.getElementById('expense-date').value || new Date().toISOString().split('T')[0];
+    const description = document.getElementById('expense-desc').value.trim();
+
+    await saveIncomeRecord({
+        amount,
+        source,
+        date,
+        description
+    }, editId || null);
+
+    resetExpenseForm();
+    navigate('dashboard');
 }
 
 async function executeExpenseFormSave() {
@@ -5305,7 +5812,11 @@ function editExpense(id) {
     const exp = state.expenses.find(e => e.id === id);
     if (!exp) return;
 
+    const txModeExpense = document.getElementById('tx-mode-expense');
+    if (txModeExpense) txModeExpense.checked = true;
     document.getElementById('expense-edit-id').value = id;
+    toggleTxEntryMode();
+
     document.getElementById('expense-amount').value = exp.amount;
     document.getElementById('expense-category').value = exp.category;
     document.getElementById(exp.expense_type === 'unwanted' ? 'type-unwanted' : 'type-wanted').checked = true;
@@ -5324,6 +5835,29 @@ function editExpense(id) {
     document.getElementById('expense-submit-btn').textContent = 'Update Expense';
 
     navigate('add-expense', { editMode: true });
+}
+
+function editIncome(id) {
+    const inc = (state.incomes || []).find(i => i.id === id);
+    if (!inc) return;
+
+    const txModeIncome = document.getElementById('tx-mode-income');
+    if (txModeIncome) txModeIncome.checked = true;
+    document.getElementById('expense-edit-id').value = id;
+    toggleTxEntryMode();
+
+    document.getElementById('expense-amount').value = inc.amount;
+    const incSource = document.getElementById('income-source');
+    if (incSource) incSource.value = inc.source || 'Salary';
+    document.getElementById('expense-date').value = inc.date;
+    document.getElementById('expense-desc').value = inc.description || '';
+
+    navigate('add-expense', { editMode: true });
+}
+
+function deleteIncome(id) {
+    if (!confirm("Are you sure you want to delete this income entry?")) return;
+    deleteIncomeRecord(id);
 }
 
 function deleteExpense(id) {
@@ -5423,6 +5957,7 @@ async function confirmResetAllData() {
     state.netWorth = { cash: 0, stocks: 0, epf: 0, other: 0, cards: 0, personal: 0, vehicle: 0, home: 0 };
     state.customCategories = [];
     state.creditCards = [];
+    state.incomes = [];
 
     // Clear local storage
     persistLocalData(STORAGE_KEYS.EXPENSES, []);
@@ -5434,6 +5969,7 @@ async function confirmResetAllData() {
     persistLocalData(STORAGE_KEYS.NET_WORTH, state.netWorth);
     persistLocalData(STORAGE_KEYS.CUSTOM_CATEGORIES, []);
     persistLocalData(STORAGE_KEYS.CREDIT_CARDS, []);
+    persistLocalData(STORAGE_KEYS.INCOMES, []);
     localStorage.removeItem('myexpenses_offline_queue');
 
     // Cloud reset if logged in
@@ -5448,7 +5984,8 @@ async function confirmResetAllData() {
                 subscriptions: null,
                 wishlist: null,
                 customCategories: null,
-                creditCards: null
+                creditCards: null,
+                incomes: null
             });
         } catch (err) {
             console.warn("Cloud reset notice:", err);
@@ -5950,7 +6487,7 @@ async function exportMonthlyPDF() {
         catTotals[exp.category] = (catTotals[exp.category] || 0) + amt;
     });
 
-    const income = Number(state.profile.monthly_income) || 0;
+    const income = getTotalMonthlyIncome(sel.month, sel.year);
     const netSavings = income - totalSpent;
     const savingsRate = income > 0 ? ((netSavings / income) * 100).toFixed(1) : '0.0';
     const emergencyFund = Number(state.profile.emergency_fund_balance) || 0;
@@ -6314,6 +6851,7 @@ function exportExpensesJSON() {
         categoryBudgets: state.budgets,
         customCategories: state.customCategories || [],
         creditCards: state.creditCards || [],
+        incomes: state.incomes || [],
         subscriptions: state.subscriptions,
         netWorth: state.netWorth,
         wishlist: state.wishlist,
@@ -6373,6 +6911,10 @@ function handleImportJSON(event) {
                 persistLocalData(STORAGE_KEYS.CREDIT_CARDS, state.creditCards);
                 renderCreditCardsDropdown();
                 renderCreditCardsSummary();
+            }
+            if (Array.isArray(data.incomes)) {
+                state.incomes = data.incomes;
+                persistLocalData(STORAGE_KEYS.INCOMES, state.incomes);
             }
             if (Array.isArray(data.subscriptions)) {
                 state.subscriptions = data.subscriptions;
@@ -6731,8 +7273,9 @@ function applyPrivacyMasking() {
         '#dash-cc-total-due', '#dash-sub-total', '#dash-goal-target',
         '#dash-daily-pace', '#dash-projected-spend', '#dash-projected-savings',
         '#dash-wishlist-saved', '#dash-runway-monthly-need',
+        '#cards-hero-due', '#cards-hero-limit', '#cards-hero-avail',
         '#calc-res-monthly', '#calc-res-yearly', '#calc-res-5yr', '#calc-res-10yr',
-        '.tx-amount', '.cc-due-amt', '.cat-budget-amt'
+        '.tx-amount', '.cc-due-amt', '.cc-util-amt', '.cat-budget-amt'
     ];
 
     document.querySelectorAll(directSelectors.join(',')).forEach(el => {
@@ -6754,6 +7297,7 @@ function applyPrivacyMasking() {
         '#stat-503020-needs', '#stat-503020-wants', '#stat-503020-savings',
         '#dash-503020-advice', '#dash-goal-advice', '#dash-category-budgets',
         '#dash-wishlist-container', '#dash-subscriptions-list', '#dash-credit-cards-list',
+        '#cards-page-list', '#cards-due-alerts',
         '#rep-top-categories', '#rep-savings-advice'
     ];
     if (hidden) {

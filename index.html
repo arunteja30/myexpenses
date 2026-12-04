@@ -44,7 +44,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=72" rel="stylesheet">
+    <link href="static/css/style.css?v=75" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -71,6 +71,9 @@
             </a>
             <a href="#" class="sidebar-nav-item nav-page-btn" data-view="reports" onclick="navigate('reports'); return false;">
                 <i class="bi bi-bar-chart-line-fill"></i><span>Analytics</span>
+            </a>
+            <a href="#" class="sidebar-nav-item nav-page-btn" data-view="cards" onclick="navigate('cards'); return false;">
+                <i class="bi bi-credit-card-2-front-fill"></i><span>Credit Cards</span>
             </a>
             <a href="#" class="sidebar-nav-item nav-page-btn" data-view="ai" onclick="navigate('ai'); return false;">
                 <i class="bi bi-robot"></i><span>AI Advisor</span>
@@ -242,6 +245,9 @@
                     </a>
                     <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('reports'); closeMobileDrawer(); return false;">
                         <i class="bi bi-pie-chart text-primary"></i><span>Analytics &amp; Net Worth</span>
+                    </a>
+                    <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('cards'); closeMobileDrawer(); return false;">
+                        <i class="bi bi-credit-card-2-front text-danger"></i><span>Credit Cards &amp; Limits</span>
                     </a>
                     <a href="#" class="list-group-item list-group-item-action border-0 rounded-3 d-flex align-items-center gap-2 py-2" onclick="navigate('ai'); closeMobileDrawer(); return false;">
                         <i class="bi bi-stars text-primary"></i><span>AI Financial Advisor</span>
@@ -1129,8 +1135,26 @@
                             <form id="expenseForm" onsubmit="handleSaveExpense(event)">
                                 <input type="hidden" id="expense-edit-id" value="">
 
+                                <!-- Transaction Type Toggle (Expense vs Income) -->
+                                <div class="row g-2 mb-3" role="group" aria-label="Transaction mode">
+                                    <div class="col-6">
+                                        <input type="radio" class="btn-check" name="txEntryMode" id="tx-mode-expense"
+                                            value="expense" checked onchange="toggleTxEntryMode()">
+                                        <label class="btn btn-outline-danger w-100 py-2 fw-semibold text-nowrap small" for="tx-mode-expense">
+                                            <i class="bi bi-arrow-up-right-circle me-1"></i>Expense
+                                        </label>
+                                    </div>
+                                    <div class="col-6">
+                                        <input type="radio" class="btn-check" name="txEntryMode" id="tx-mode-income"
+                                            value="income" onchange="toggleTxEntryMode()">
+                                        <label class="btn btn-outline-success w-100 py-2 fw-semibold text-nowrap small" for="tx-mode-income">
+                                            <i class="bi bi-arrow-down-left-circle me-1"></i>Income
+                                        </label>
+                                    </div>
+                                </div>
+
                                 <!-- AI Receipt / UPI Screenshot Scanner -->
-                                <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap p-2 px-3 rounded-3 bg-body-tertiary border mb-3">
+                                <div id="expense-scanner-box" class="d-flex align-items-center justify-content-between gap-2 flex-wrap p-2 px-3 rounded-3 bg-body-tertiary border mb-3">
                                     <div class="small min-w-0">
                                         <div class="fw-bold text-primary"><i class="bi bi-upc-scan me-1"></i>Scan Receipt / UPI</div>
                                         <div class="text-muted text-truncate" style="font-size: 0.72rem;" id="receipt-scan-status">Auto-fill amount, date &amp; category with AI</div>
@@ -1169,9 +1193,9 @@
                                     </div>
                                 </div>
 
-                                <!-- Category & Date Row -->
+                                <!-- Category / Income Source & Date Row -->
                                 <div class="row g-3 mb-3">
-                                    <div class="col-12 col-md-7">
+                                    <div class="col-12 col-md-7" id="expense-category-group">
                                         <div class="d-flex justify-content-between align-items-center mb-1">
                                             <label class="form-label small fw-semibold mb-0">Category</label>
                                             <button type="button"
@@ -1197,12 +1221,25 @@
                                             <option value="__NEW_CATEGORY__" class="fw-bold text-primary">➕ + Add New Category...</option>
                                         </select>
                                     </div>
+                                    <div class="col-12 col-md-7 d-none" id="income-source-group">
+                                        <label class="form-label small fw-semibold mb-1">Income Source</label>
+                                        <select class="form-select" id="income-source">
+                                            <option value="Salary">💼 Salary / Paycheck</option>
+                                            <option value="Freelance">💻 Freelance / Consulting</option>
+                                            <option value="Business">🏢 Business / Side Hustle</option>
+                                            <option value="Dividends">📈 Dividends / Interest</option>
+                                            <option value="Cashback">🎁 Cashback / Refund</option>
+                                            <option value="Bonus">🎉 Bonus / Gift</option>
+                                            <option value="Other">💰 Other Income</option>
+                                        </select>
+                                    </div>
                                     <div class="col-12 col-md-5">
                                         <label class="form-label small fw-semibold mb-1">Date</label>
                                         <input type="date" class="form-control" id="expense-date" required>
                                     </div>
                                 </div>
 
+                                <div id="expense-only-options">
                                 <!-- Expense Type (Wanted vs Unwanted) -->
                                 <div class="mb-3">
                                     <label class="form-label small fw-semibold d-block">Expense Priority</label>
@@ -1257,6 +1294,7 @@
                                             Automatically adds to this card's bill &amp; Net Worth liabilities.
                                         </div>
                                     </div>
+                                </div>
                                 </div>
 
                                 <!-- Description -->
@@ -1357,6 +1395,7 @@
                                         <option value="">All Types</option>
                                         <option value="wanted">Wanted (Essential)</option>
                                         <option value="unwanted">Unwanted (Avoidable)</option>
+                                        <option value="income">Income (Credit)</option>
                                     </select>
                                 </div>
 
@@ -1554,6 +1593,46 @@
                         </div>
                     </div>
 
+                </div>
+            </section>
+
+            <!-- ========================================== -->
+            <!-- VIEW 6B: CREDIT CARDS & UTILIZATION        -->
+            <!-- ========================================== -->
+            <section id="view-cards" class="app-view d-none">
+                <div class="p-2 p-sm-3 p-lg-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                        <h5 class="fw-bold mb-0 d-none d-lg-block">
+                            <i class="bi bi-credit-card-2-front text-danger me-2"></i>Credit Cards &amp; Utilization
+                        </h5>
+                        <button type="button" class="btn btn-primary btn-sm rounded-pill px-3 ms-auto" onclick="openAddCreditCardModal()">
+                            <i class="bi bi-plus-lg me-1"></i>Add Card
+                        </button>
+                    </div>
+
+                    <!-- Overall Credit Utilization Hero -->
+                    <div class="fintech-hero-card mb-3">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <div>
+                                <div class="text-uppercase text-white-50 fw-bold" style="font-size: 0.72rem; letter-spacing: 0.5px;">Total Credit Card Bill Due</div>
+                                <h3 class="fw-bold mb-0 mt-1 text-white" id="cards-hero-due">₹0.00</h3>
+                            </div>
+                            <span class="badge bg-white text-dark px-3 py-2 rounded-pill fw-bold" id="cards-hero-util-badge">0% Utilization</span>
+                        </div>
+                        <div class="progress bg-white bg-opacity-25 mb-2" style="height: 8px;">
+                            <div class="progress-bar bg-warning" id="cards-hero-util-bar" style="width: 0%;"></div>
+                        </div>
+                        <div class="d-flex justify-content-between text-white-50 small flex-wrap gap-2">
+                            <span>Total Limit: <strong class="text-white" id="cards-hero-limit">₹0</strong></span>
+                            <span>Available: <strong class="text-white" id="cards-hero-avail">₹0</strong></span>
+                        </div>
+                    </div>
+
+                    <!-- Due Date & Utilization Alerts -->
+                    <div id="cards-due-alerts" class="mb-3"></div>
+
+                    <!-- Per-Card Grid -->
+                    <div id="cards-page-list" class="row g-3"></div>
                 </div>
             </section>
 
@@ -2565,20 +2644,34 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <form onsubmit="handleSaveCreditCard(event)">
+                    <input type="hidden" id="cc-edit-id" value="">
                     <div class="modal-body p-3">
                         <div class="mb-3">
                             <label class="form-label small fw-semibold">Card Name / Nickname</label>
                             <input type="text" class="form-control form-control-sm" id="cc-card-name"
                                 placeholder="e.g. HDFC Millennia, SBI Cashback, ICICI Amazon" required>
                         </div>
-                        <div class="mb-2">
-                            <label class="form-label small fw-semibold">Current Unpaid Bill (<span class="currency-sym">₹</span>)</label>
-                            <div class="input-group input-group-sm">
-                                <span class="input-group-text currency-sym">₹</span>
-                                <input type="number" step="0.01" min="0" class="form-control" id="cc-card-balance" placeholder="0">
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Current Bill Due (<span class="currency-sym">₹</span>)</label>
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text currency-sym">₹</span>
+                                    <input type="number" step="0.01" min="0" class="form-control" id="cc-card-balance" placeholder="0">
+                                </div>
                             </div>
+                            <div class="col-6">
+                                <label class="form-label small fw-semibold">Credit Limit (<span class="currency-sym">₹</span>)</label>
+                                <div class="input-group input-group-sm">
+                                    <span class="input-group-text currency-sym">₹</span>
+                                    <input type="number" step="1000" min="0" class="form-control" id="cc-card-limit" placeholder="e.g. 100000">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <label class="form-label small fw-semibold">Monthly Bill Due Day (1–31, Optional)</label>
+                            <input type="number" min="1" max="31" class="form-control form-control-sm" id="cc-card-due-day" placeholder="e.g. 5">
                             <div class="form-text small text-muted" style="font-size: 0.72rem;">
-                                Future expenses paid with this card will automatically add to this bill.
+                                Used to show upcoming bill alerts &amp; keep Utilization % under 30%.
                             </div>
                         </div>
                     </div>
@@ -2799,7 +2892,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script src="static/js/app.js?v=72"></script>
+    <script src="static/js/app.js?v=75"></script>
 </body>
 
 </html>

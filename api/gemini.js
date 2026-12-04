@@ -8,11 +8,30 @@ const FIREBASE_WEB_API_KEY = process.env.FIREBASE_API_KEY || "AIzaSyD7Hn3802C2S2
 const FIREBASE_DB_URL = process.env.FIREBASE_DB_URL || "https://myexpenses-6e185-default-rtdb.asia-southeast1.firebasedatabase.app";
 
 const GEMINI_MODELS = [
-    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
     "gemini-flash-lite-latest",
-    "gemini-3.1-flash-lite",
-    "gemini-3-flash-preview"
+    "gemini-flash-latest"
 ];
+
+async function discoverFallbackModel(apiKey) {
+    try {
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+        if (!res.ok) return null;
+        const data = await res.json();
+        const models = (data.models || []).filter(m =>
+            Array.isArray(m.supportedGenerationMethods) &&
+            m.supportedGenerationMethods.includes("generateContent") &&
+            /gemini/i.test(m.name || "") &&
+            !/embedding|vision|aqa/i.test(m.name || "")
+        );
+        const preferred = models.find(m => /flash/i.test(m.name)) || models[0];
+        return preferred ? preferred.name.replace(/^models\//, "") : null;
+    } catch {
+        return null;
+    }
+}
 
 async function verifyFirebaseUser(idToken) {
     if (!idToken) return null;
@@ -43,13 +62,21 @@ async function checkIsProUser(uid, idToken) {
 }
 
 export default async function handler(req, res) {
+    if (req.method === "OPTIONS") {
+        return res.status(200).end();
+    }
     if (req.method !== "POST") {
         return res.status(405).json({ error: { message: "Method not allowed" } });
     }
 
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = (
+        process.env.GEMINI_API_KEY ||
+        process.env.GOOGLE_GEMINI_API_KEY ||
+        process.env.GEMINI_KEY ||
+        ""
+    ).trim();
     if (!apiKey) {
-        return res.status(503).json({ error: { message: "Server AI key not configured." } });
+        return res.status(503).json({ error: { message: "Server AI key (GEMINI_API_KEY) not configured in environment variables." } });
     }
 
     // 1. Require signed-in Firebase user
@@ -78,25 +105,42 @@ export default async function handler(req, res) {
 
     // 3. Call Gemini securely from the server
     let lastErr = "No Gemini model responded.";
+    const tryModel = async (model) => {
+        const gRes = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            }
+        );
+        if (!gRes.ok) {
+            const errData = await gRes.json().catch(() => ({}));
+            lastErr = errData?.error?.message || `API error ${gRes.status}`;
+            return null;
+        }
+        const gData = await gRes.json();
+        const text = (gData?.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
+        return text || null;
+    };
+
     for (const model of GEMINI_MODELS) {
         try {
-            const gRes = await fetch(
-                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-                {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(payload)
-                }
-            );
-            if (!gRes.ok) {
-                const errData = await gRes.json().catch(() => ({}));
-                lastErr = errData?.error?.message || `API error ${gRes.status}`;
-                continue;
-            }
-            const gData = await gRes.json();
-            const text = (gData?.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
+            const text = await tryModel(model);
             if (text) {
                 return res.status(200).json({ text, model });
+            }
+        } catch (err) {
+            lastErr = err.message;
+        }
+    }
+
+    const discovered = await discoverFallbackModel(apiKey);
+    if (discovered && !GEMINI_MODELS.includes(discovered)) {
+        try {
+            const text = await tryModel(discovered);
+            if (text) {
+                return res.status(200).json({ text, model: discovered });
             }
         } catch (err) {
             lastErr = err.message;
