@@ -3074,6 +3074,11 @@ function getGeminiApiKey() {
     return getPersonalGeminiApiKey();
 }
 
+function hasLiveAiAccess() {
+    const isLoggedIn = Boolean(state.user && !state.user.isGuest);
+    return isLoggedIn || Boolean(getPersonalGeminiApiKey());
+}
+
 function setGeminiApiKey(key) {
     if (key) {
         localStorage.setItem(STORAGE_KEYS.GEMINI_KEY, key.trim());
@@ -3142,7 +3147,7 @@ function handleRemoveGeminiKey() {
 function initGeminiSettingsUI() {
     const isLoggedIn = Boolean(state.user && !state.user.isGuest);
     const personalKey = getPersonalGeminiApiKey();
-    const key = getGeminiApiKey();
+    const hasAi = hasLiveAiAccess();
     const keyInput = document.getElementById('settings-gemini-key');
     const statusBadge = document.getElementById('settings-gemini-status');
     const removeBtn = document.getElementById('btn-remove-gemini-key');
@@ -3151,20 +3156,20 @@ function initGeminiSettingsUI() {
     const activeModel = discoveredGeminiModel || localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || '';
 
     if (formWrap) {
-        formWrap.classList.toggle('d-none', isLoggedIn && Boolean(sharedFirebaseGeminiKey));
+        formWrap.classList.toggle('d-none', isLoggedIn);
     }
     if (descEl) {
-        if (isLoggedIn && sharedFirebaseGeminiKey) {
-            descEl.innerHTML = '<strong>Gemini Live AI &amp; Camera Receipt Vision</strong> are enabled automatically for your signed-in account.';
+        if (isLoggedIn) {
+            descEl.innerHTML = '<strong>Gemini Live AI &amp; Camera Receipt Vision</strong> are enabled for your signed-in account via secure server proxy.';
         } else {
-            descEl.innerHTML = '<strong>Built-in AI</strong> works automatically offline &amp; online with zero setup. Optionally add your own Google Gemini API key below to unlock <strong>Live AI &amp; Camera Receipt Vision</strong>.';
+            descEl.innerHTML = '<strong>Built-in AI</strong> works automatically offline &amp; online with zero setup. Sign in or add your own Google Gemini API key below to unlock <strong>Live AI &amp; Camera Receipt Vision</strong>.';
         }
     }
 
     if (keyInput) keyInput.value = personalKey || '';
     if (statusBadge) {
-        if (key) {
-            const modeLabel = (isLoggedIn && sharedFirebaseGeminiKey) ? ' • Cloud Enabled' : '';
+        if (hasAi) {
+            const modeLabel = isLoggedIn ? ' • Account Enabled' : '';
             statusBadge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
             statusBadge.innerHTML = `<i class="bi bi-stars me-1"></i>Gemini Live Active${activeModel ? ` (${activeModel})` : ''}${modeLabel}`;
         } else {
@@ -3178,13 +3183,13 @@ function initGeminiSettingsUI() {
 }
 
 function renderAiStatusBanner() {
-    const key = getGeminiApiKey();
-    const activeModel = discoveredGeminiModel || localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || 'gemini-flash-lite-latest';
+    const hasAi = hasLiveAiAccess();
+    const activeModel = discoveredGeminiModel || localStorage.getItem(STORAGE_KEYS.GEMINI_MODEL) || 'gemini-3.5-flash-lite';
     const diagBadge = document.getElementById('ai-diag-engine-badge');
     const chatBadge = document.getElementById('ai-chat-engine-badge');
 
     if (diagBadge) {
-        if (key) {
+        if (hasAi) {
             diagBadge.className = 'badge bg-white bg-opacity-20 text-white border border-white-50 small';
             diagBadge.innerHTML = `<i class="bi bi-stars me-1"></i>Gemini Live (${activeModel})`;
         } else {
@@ -3193,7 +3198,7 @@ function renderAiStatusBanner() {
         }
     }
     if (chatBadge) {
-        if (key) {
+        if (hasAi) {
             chatBadge.className = 'badge bg-success-subtle text-success border border-success-subtle small';
             chatBadge.innerHTML = `<i class="bi bi-stars me-1"></i>Gemini Live (${activeModel})`;
         } else {
@@ -3361,6 +3366,47 @@ async function discoverAvailableGeminiModel(apiKey) {
 }
 
 async function callGeminiAPI(systemPrompt, userQuery, extraParts = []) {
+    const parts = [
+        { text: `${systemPrompt}\n\nUser Question:\n${userQuery}` },
+        ...extraParts
+    ];
+
+    // 1. Secure Serverless Proxy for Signed-In Users (/api/gemini using server Environment Variables)
+    const isLoggedIn = Boolean(typeof auth !== 'undefined' && auth && auth.currentUser && state.user && !state.user.isGuest);
+    if (isLoggedIn) {
+        try {
+            const idToken = await auth.currentUser.getIdToken();
+            const proxyRes = await fetch('/api/gemini', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': `Bearer ${idToken}`
+                },
+                body: JSON.stringify({ parts })
+            });
+            if (proxyRes.ok) {
+                const data = await proxyRes.json();
+                if (data.text) {
+                    if (data.model) {
+                        discoveredGeminiModel = data.model;
+                        lastUsedGeminiModel = data.model;
+                        try { localStorage.setItem(STORAGE_KEYS.GEMINI_MODEL, data.model); } catch (e) {}
+                        renderAiStatusBanner();
+                    }
+                    return data.text;
+                }
+            } else if (proxyRes.status === 401 || proxyRes.status === 403) {
+                const errJson = await proxyRes.json().catch(() => ({}));
+                throw new Error(errJson.error?.message || 'Sign in or Pro plan required for Live AI.');
+            }
+        } catch (proxyErr) {
+            // If explicitly rejected for auth/pro plan, bubble up; otherwise fall back if local static server has no /api/gemini
+            const msg = (proxyErr.message || '').toLowerCase();
+            if (msg.includes('pro plan') || msg.includes('sign in')) throw proxyErr;
+        }
+    }
+
+    // 2. Direct Client Call (Guest user's own key, or local dev fallback if Firebase shared key exists)
     const apiKey = getGeminiApiKey();
     if (!apiKey) throw new Error("No Gemini API key configured.");
 
@@ -3383,11 +3429,6 @@ async function callGeminiAPI(systemPrompt, userQuery, extraParts = []) {
             candidateModels.push(m);
         }
     }
-
-    const parts = [
-        { text: `${systemPrompt}\n\nUser Question:\n${userQuery}` },
-        ...extraParts
-    ];
 
     const payload = {
         contents: [
@@ -3523,8 +3564,8 @@ function stopReceiptCameraStream() {
 }
 
 async function openReceiptCameraModal() {
-    if (!getGeminiApiKey()) {
-        showToast("Please add your Gemini API key in Settings -> AI Advisor to scan receipts.", "warning");
+    if (!hasLiveAiAccess()) {
+        showToast("Sign in or add your Gemini API key in Settings -> AI & Guardrails to scan receipts.", "warning");
         return;
     }
     if (!navigator.onLine) {
@@ -3685,9 +3726,8 @@ async function handleReceiptScan(event) {
     const file = input && input.files && input.files[0];
     if (!file) return;
 
-    const apiKey = getGeminiApiKey();
-    if (!apiKey) {
-        showToast("Please add your Gemini API key in Settings -> AI Advisor to scan receipts.", "warning");
+    if (!hasLiveAiAccess()) {
+        showToast("Sign in or add your Gemini API key in Settings -> AI & Guardrails to scan receipts.", "warning");
         input.value = '';
         return;
     }
@@ -3718,10 +3758,9 @@ async function runAiSpendingAudit() {
     }
 
     const ctx = buildFinancialContextPayload();
-    const apiKey = getGeminiApiKey();
 
     try {
-        if (apiKey && navigator.onLine) {
+        if (hasLiveAiAccess() && navigator.onLine) {
             const systemPrompt = `You are a certified personal financial doctor. Below is the user's monthly financial snapshot:
 - Income: ₹${ctx.income}
 - Monthly Expenses: ₹${ctx.monthlyExpenses} (Needs: ₹${ctx.monthlyNeeds}, Wants: ₹${ctx.monthlyWants}, Investments/Savings: ₹${ctx.monthlyInvestments})
@@ -3970,12 +4009,11 @@ async function submitAiQuery() {
     if (btn) btn.disabled = true;
 
     const ctx = buildFinancialContextPayload();
-    const apiKey = getGeminiApiKey();
     let aiResponseHtml = '';
     let usedGeminiLive = false;
 
     try {
-        if (apiKey && navigator.onLine) {
+        if (hasLiveAiAccess() && navigator.onLine) {
             const systemPrompt = `You are an expert personal financial advisor. Below is the user's live financial data:
 - Monthly Income: ₹${ctx.income}
 - Total Spent This Month: ₹${ctx.monthlyExpenses} (Needs: ₹${ctx.monthlyNeeds}, Wants: ₹${ctx.monthlyWants}, Investments/Savings: ₹${ctx.monthlyInvestments})

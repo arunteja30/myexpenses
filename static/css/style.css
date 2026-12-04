@@ -1678,5 +1678,86 @@ html, body {
     margin-top: 1px;
 }
 
+/* ==========================================
+   1-Tap Privacy Blur ("Hide Balances")
+   ========================================== */
+body.privacy-mode .bento-kpi-value,
+body.privacy-mode #nav-networth-val,
+body.privacy-mode #drawer-networth-val,
+body.privacy-mode #rep-networth-display,
+body.privacy-mode #rep-assets-display,
+body.privacy-mode #rep-liabilities-display,
+body.privacy-mode #rep-total,
+body.privacy-mode #rep-wanted,
+body.privacy-mode #rep-unwanted,
+body.privacy-mode #filter-total,
+body.privacy-mode #dash-cc-total-due,
+body.privacy-mode #dash-sub-total,
+body.privacy-mode #dash-goal-target,
+body.privacy-mode #dash-daily-pace,
+body.privacy-mode #dash-projected-spend,
+body.privacy-mode #dash-projected-savings,
+body.privacy-mode .tx-amount,
+body.privacy-mode .cc-due-amt,
+body.privacy-mode .cat-budget-amt {
+    filter: blur(7px);
+    user-select: none;
+    -webkit-user-select: none;
+    transition: filter 0.2s ease;
+}
+
+/* ==========================================
+   Native Banking App Lock Overlay (PIN & Biometrics)
+   ========================================== */
+#appLockOverlay {
+    position: fixed;
+    inset: 0;
+    z-index: 2050;
+    background: rgba(248, 250, 252, 0.96);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+}
+[data-bs-theme="dark"] #appLockOverlay {
+    background: rgba(11, 17, 32, 0.97);
+}
+.pin-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid #94a3b8;
+    background: transparent;
+    transition: all 0.15s ease;
+}
+.pin-dot.filled {
+    background: #10b981;
+    border-color: #10b981;
+    transform: scale(1.1);
+}
+.pin-keypad-btn {
+    width: 66px;
+    height: 66px;
+    border-radius: 50%;
+    border: 1px solid rgba(15, 23, 42, 0.08);
+    background: var(--bs-body-bg);
+    font-size: 1.35rem;
+    font-weight: 700;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform 0.1s ease, background-color 0.15s ease;
+}
+[data-bs-theme="dark"] .pin-keypad-btn {
+    border-color: rgba(255, 255, 255, 0.1);
+}
+.pin-keypad-btn:active {
+    transform: scale(0.91);
+    background: rgba(16, 185, 129, 0.16);
+}
+
+
 
 

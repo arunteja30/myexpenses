@@ -43,7 +43,7 @@
     <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
 
     <!-- Custom CSS -->
-    <link href="static/css/style.css?v=66" rel="stylesheet">
+    <link href="static/css/style.css?v=67" rel="stylesheet">
 </head>
 
 <body data-bs-theme="light" id="app-body">
@@ -110,6 +110,12 @@
                     </div>
                 </div>
 
+                <!-- Mobile 1-Tap Privacy Eye Toggle -->
+                <button type="button" class="btn btn-sm btn-light border rounded-circle d-flex d-lg-none align-items-center justify-content-center flex-shrink-0"
+                    onclick="togglePrivacyMode()" title="Hide / Show Balances" style="width: 34px; height: 34px;">
+                    <i class="bi bi-eye privacy-eye-icon" style="font-size: 0.9rem;"></i>
+                </button>
+
                 <!-- Desktop Search Bar -->
                 <div class="d-none d-lg-flex align-items-center flex-grow-1" style="max-width: 380px;">
                     <div class="input-group input-group-sm bg-body-tertiary rounded-pill border px-2 py-1">
@@ -139,6 +145,12 @@
                         title="Network status" style="font-size: 0.72rem;">
                         <i class="bi bi-wifi text-success"></i>
                     </span>
+
+                    <!-- Privacy Blur Toggle Button (Desktop) -->
+                    <button type="button" class="btn btn-sm btn-light border py-1 px-2 rounded-circle d-none d-lg-inline-flex align-items-center justify-content-center" onclick="togglePrivacyMode()"
+                        title="Hide / Show Balances" style="width: 32px; height: 32px;">
+                        <i class="bi bi-eye privacy-eye-icon" style="font-size: 0.85rem;"></i>
+                    </button>
 
                     <!-- Theme Toggle Button (Desktop - moved to Left Drawer on mobile) -->
                     <button class="btn btn-sm btn-light border py-1 px-2 rounded-circle d-none d-lg-inline-flex align-items-center justify-content-center" onclick="toggleTheme()"
@@ -2684,7 +2696,7 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
 
     <!-- Static App Controller -->
-    <script src="static/js/app.js?v=66"></script>
+    <script src="static/js/app.js?v=67"></script>
 </body>
 
 </html>
