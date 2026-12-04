@@ -66,7 +66,8 @@ export const state = {
         owner: "",
         members: {},
         expenses: [],
-        budgets: {}
+        budgets: {},
+        settlementRequests: {}
     },
     activeView: "landing",
     authMode: "login",

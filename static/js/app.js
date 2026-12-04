@@ -112,7 +112,8 @@ function setupFamilyListeners(familyId) {
             owner: val.owner || '',
             members: val.members || {},
             expenses: expList,
-            budgets: val.budgets || {}
+            budgets: val.budgets || {},
+            settlementRequests: val.settlementRequests || {}
         };
         persistLocalData(STORAGE_KEYS.FAMILY, state.family);
         renderFamilyUI();
@@ -121,6 +122,7 @@ function setupFamilyListeners(familyId) {
             if (state.activeView === 'dashboard') renderDashboard();
             if (state.activeView === 'expenses') renderExpensesTable();
             if (state.activeView === 'reports') renderReportsChart();
+            if (state.activeView === 'family-splits') renderFamilySplitSummary();
             updateBudgetsUI();
         }
     }, err => {
@@ -231,6 +233,67 @@ function renderFamilySplitSummary() {
         return (state.user && uid === state.user.uid) ? `${base} (You)` : base;
     };
 
+    const pendingBox = document.getElementById('family-pending-settlements');
+    const pendingReqs = Object.entries(state.family?.settlementRequests || {})
+        .map(([id, r]) => ({ id, ...r }))
+        .filter(r => r.status === 'pending');
+
+    const incomingForMe = pendingReqs.filter(r => state.user && r.toUid === state.user.uid);
+    document.querySelectorAll('.family-settle-notif-badge').forEach(b => {
+        b.textContent = incomingForMe.length;
+        b.classList.toggle('d-none', incomingForMe.length === 0);
+    });
+
+    if (pendingBox) {
+        if (pendingReqs.length === 0) {
+            pendingBox.classList.add('d-none');
+            pendingBox.innerHTML = '';
+        } else {
+            const symP = getCurrencySymbol();
+            const locP = getCurrencyLocale();
+            pendingBox.classList.remove('d-none');
+            pendingBox.innerHTML = pendingReqs.map(req => {
+                const isReceiver = state.user && req.toUid === state.user.uid;
+                const isSender = state.user && req.fromUid === state.user.uid;
+                const fromLabel = getMemberDisplayName(req.fromUid, state.family?.members?.[req.fromUid] || { name: req.fromName });
+                const toLabel = getMemberDisplayName(req.toUid, state.family?.members?.[req.toUid] || { name: req.toName });
+                const amtStr = `${symP}${(Number(req.amount) || 0).toLocaleString(locP, { maximumFractionDigits: 2 })}`;
+
+                if (isReceiver) {
+                    return `
+                        <div class="alert alert-warning d-flex justify-content-between align-items-center gap-2 py-2 px-3 rounded-4 shadow-sm mb-2 flex-wrap">
+                            <div class="small">
+                                <i class="bi bi-bell-fill text-warning me-1"></i>
+                                <strong>${escapeHtml(fromLabel)}</strong> sent a settlement of <strong>${amtStr}</strong> to you. Accept to mark settled?
+                            </div>
+                            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                                <button type="button" class="btn btn-sm btn-success rounded-pill px-3 fw-semibold" data-settle-accept="${escapeHtml(req.id)}">
+                                    <i class="bi bi-check2 me-1"></i>Accept
+                                </button>
+                                <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2" data-settle-decline="${escapeHtml(req.id)}">
+                                    Decline
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="alert alert-info d-flex justify-content-between align-items-center gap-2 py-2 px-3 rounded-4 shadow-xs mb-2 flex-wrap">
+                        <div class="small">
+                            <i class="bi bi-hourglass-split me-1"></i>
+                            Pending approval: <strong>${escapeHtml(fromLabel)}</strong> → <strong>${escapeHtml(toLabel)}</strong> (${amtStr})
+                        </div>
+                        ${isSender || req.requestedByUid === state.user?.uid ? `
+                            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-0" style="font-size: 0.72rem;" data-settle-decline="${escapeHtml(req.id)}">
+                                Cancel
+                            </button>
+                        ` : ''}
+                    </div>
+                `;
+            }).join('');
+        }
+    }
+
     if ((state.family.expenses || []).length === 0) {
         container.innerHTML = `<div class="text-center text-muted py-3"><i class="bi bi-inbox fs-4 d-block mb-1 opacity-50"></i>No records to settle yet.</div>`;
         if (breakdownBox) {
@@ -336,7 +399,9 @@ function renderFamilySplitSummary() {
         return;
     }
 
-    container.innerHTML = mySummaryHtml + settlements.map(s => `
+    container.innerHTML = mySummaryHtml + settlements.map(s => {
+        const isPending = pendingReqs.some(r => r.fromUid === s.from && r.toUid === s.to);
+        return `
         <div class="d-flex justify-content-between align-items-center gap-2 py-2 border-bottom last-border-0 flex-wrap">
             <div>
                 <span class="fw-bold text-danger">${escapeHtml(nameOf(s.from))}</span>
@@ -344,34 +409,103 @@ function renderFamilySplitSummary() {
                 <span class="fw-bold text-success">${escapeHtml(nameOf(s.to))}</span>
                 <strong class="ms-1">${sym}${s.amount.toLocaleString(loc, { maximumFractionDigits: 2 })}</strong>
             </div>
-            <button type="button" class="btn btn-sm btn-outline-success rounded-pill py-0 px-2" style="font-size: 0.72rem;"
-                data-settle-from="${escapeHtml(s.from)}" data-settle-to="${escapeHtml(s.to)}" data-settle-amount="${s.amount}">
-                Settle Up
+            <button type="button" class="btn btn-sm ${isPending ? 'btn-outline-secondary' : 'btn-outline-success'} rounded-pill py-0 px-2" style="font-size: 0.72rem;"
+                data-settle-from="${escapeHtml(s.from)}" data-settle-to="${escapeHtml(s.to)}" data-settle-amount="${s.amount}" ${isPending ? 'disabled' : ''}>
+                ${isPending ? 'Pending Approval' : 'Settle Up'}
             </button>
         </div>
-    `).join('');
+    `;
+    }).join('');
 }
 
 async function recordFamilySettlement(fromUid, toUid, amount) {
-    if (!isFamilyMode()) return;
+    if (!isFamilyMode() || !state.user) return;
     const membersObj = state.family?.members || {};
-    const fromName = membersObj[fromUid]?.name || 'Member';
-    const toName = membersObj[toUid]?.name || 'Member';
-    if (!confirm(`Record settlement: ${fromName} paid ${toName} ${getCurrencySymbol()}${amount}?`)) return;
+    const fromName = getMemberDisplayName(fromUid, membersObj[fromUid]);
+    const toName = getMemberDisplayName(toUid, membersObj[toUid]);
+    const sym = getCurrencySymbol();
+    if (!confirm(`Send settlement request: ${fromName} paid ${toName} ${sym}${amount}?\n\n${toName} will be notified to accept and mark it as settled.`)) return;
+
+    const reqId = 'stl_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+    const reqObj = {
+        id: reqId,
+        fromUid,
+        fromName,
+        toUid,
+        toName,
+        amount: Number(amount),
+        status: 'pending',
+        requestedByUid: state.user.uid,
+        requestedByName: getMemberDisplayName(state.user.uid, membersObj[state.user.uid]),
+        createdAt: new Date().toISOString()
+    };
+
+    if (!state.family.settlementRequests) state.family.settlementRequests = {};
+    state.family.settlementRequests[reqId] = reqObj;
+    persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+    renderFamilySplitSummary();
+    showToast(`Settlement request sent to ${toName} for approval.`, "info");
+
+    if (isFirebaseReady && db && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`families/${state.family.id}/settlementRequests/${reqId}`).set(reqObj);
+        } catch (err) {
+            console.warn("Settlement request cloud sync failed:", err);
+        }
+    }
+}
+
+async function acceptFamilySettlement(reqId) {
+    if (!isFamilyMode() || !state.family?.settlementRequests?.[reqId]) return;
+    const req = state.family.settlementRequests[reqId];
+    if (req.status !== 'pending') return;
+
+    req.status = 'accepted';
+    req.acceptedAt = new Date().toISOString();
+    persistLocalData(STORAGE_KEYS.FAMILY, state.family);
 
     await saveExpenseRecord({
-        amount: Number(amount),
+        amount: Number(req.amount),
         category: 'Debt',
         expense_type: 'wanted',
         date: new Date().toISOString().split('T')[0],
-        description: `Settlement: ${fromName} → ${toName}`,
+        description: `Settlement: ${req.fromName} → ${req.toName}`,
         payment_method: 'savings',
-        paidByUid: fromUid,
-        paidByName: fromName,
-        splitWithUids: [toUid],
+        paidByUid: req.fromUid,
+        paidByName: req.fromName,
+        splitWithUids: [req.toUid],
         isSettlement: true
     });
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`families/${state.family.id}/settlementRequests/${reqId}`).update({
+                status: 'accepted',
+                acceptedAt: req.acceptedAt
+            });
+        } catch (err) {
+            console.warn("Accept settlement cloud sync failed:", err);
+        }
+    }
+
     renderFamilySplitSummary();
+    showToast("Settlement accepted and marked as settled!", "success");
+}
+
+async function declineFamilySettlement(reqId) {
+    if (!isFamilyMode() || !state.family?.settlementRequests?.[reqId]) return;
+    delete state.family.settlementRequests[reqId];
+    persistLocalData(STORAGE_KEYS.FAMILY, state.family);
+    renderFamilySplitSummary();
+    showToast("Settlement request removed.", "info");
+
+    if (isFirebaseReady && db && state.user && !state.user.isGuest && navigator.onLine) {
+        try {
+            await db.ref(`families/${state.family.id}/settlementRequests/${reqId}`).remove();
+        } catch (err) {
+            console.warn("Remove settlement request cloud sync failed:", err);
+        }
+    }
 }
 
 function setWorkspaceMode(mode) {
@@ -7759,6 +7893,16 @@ document.addEventListener('DOMContentLoaded', () => {
             );
             return;
         }
+        const acceptBtn = e.target.closest('[data-settle-accept]');
+        if (acceptBtn) {
+            acceptFamilySettlement(acceptBtn.getAttribute('data-settle-accept'));
+            return;
+        }
+        const declineBtn = e.target.closest('[data-settle-decline]');
+        if (declineBtn) {
+            declineFamilySettlement(declineBtn.getAttribute('data-settle-decline'));
+            return;
+        }
         const cardBtn = e.target.closest('[data-card-action]');
         if (cardBtn) {
             const action = cardBtn.getAttribute('data-card-action');
@@ -7981,7 +8125,8 @@ async function preloadUserCloudData(uid) {
                     owner: famVal.owner || '',
                     members: famVal.members || {},
                     expenses: famExps,
-                    budgets: famVal.budgets || {}
+                    budgets: famVal.budgets || {},
+                    settlementRequests: famVal.settlementRequests || {}
                 };
                 persistLocalData(STORAGE_KEYS.FAMILY, state.family);
             }
